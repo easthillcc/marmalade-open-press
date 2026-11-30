@@ -1,0 +1,107 @@
+# Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
+#
+# One release flow. When a GitHub release is published: check that its tag is v plus the version in
+# package.json, run the tests, publish the package to npm with provenance, then publish server.json
+# to the MCP Registry. If that version is already on npm, for instance published from a laptop, the
+# npm step is skipped and the registry step still runs. Steps for the maintainer: docs/releasing.md.
+
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # from a tag, never from a branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Tag matches package.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: The tag is v plus the version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::Run the release from a tag, not from $TAG. Publish a GitHub release, or choose the tag in the Run workflow box."
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG but package.json says $version. Tag the commit v$version, or bump the version first."
+            exit 1
+          fi
+
+  test:
+    name: Tests
+    needs: check
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  npm:
+    name: Publish to npm
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write # the OIDC token that npm trusted publishing checks
+      contents: read
+    # UNVERIFIED until the first real run. Trusted publishing must be set up once on npmjs.com for
+    # this repository and the workflow file name release.yml (docs/releasing.md). npm checks the file
+    # that holds the publish step, so keep it here and do not move it into a called workflow.
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24 # trusted publishing needs Node 22.14 and npm 11.5.1 or later
+          registry-url: https://registry.npmjs.org
+
+      - name: Is this version already on npm
+        id: exists
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if out="$(npm view "marmalade-open-press@$version" version 2>"$RUNNER_TEMP/npm-view.err")" && [ -n "$out" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::marmalade-open-press@$version is already on npm, so npm is skipped and the registry step goes on."
+          elif grep -q E404 "$RUNNER_TEMP/npm-view.err"; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/npm-view.err"
+            echo "::error::Could not ask npm whether $version exists. Run the workflow again."
+            exit 1
+          fi
+
+      - name: Check the npm version
+        if: steps.exists.outputs.published == 'false'
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$(npm --version)" \
+            || { echo "::error::npm 11.5.1 or later is needed for trusted publishing."; exit 1; }
+
+      - name: Install
+        if: steps.exists.outputs.published == 'false'
+        run: npm ci
+
+      - name: Publish with provenance
+        if: steps.exists.outputs.published == 'false'
+        run: npm publish --provenance --access public
+
+  registry:
+    name: Publish to the MCP Registry
+    needs: npm
+    permissions:
+      id-token: write # a called workflow cannot hold more than its caller grants
+      contents: read
+    uses: ./.github/workflows/mcp-registry.yml

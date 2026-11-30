@@ -111,3 +111,10 @@ test('llms.txt and the docs tell an assistant about --json and the server', asyn
   assert.ok((await read('docs/recipes.md')).includes('## Let an AI assistant make the file'));
   assert.ok((await read('SECURITY.md')).includes('## The MCP server'));
 });
+
+test('the Dockerfile builds on the Playwright image of the version package.json pins', async () => {
+  const manifest = await readJson('package.json');
+  const tags = [...(await read('Dockerfile')).matchAll(/^FROM mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-\S+/gm)];
+  assert.ok(tags.length >= 1);
+  for (const [, version] of tags) assert.equal(version, manifest.dependencies.playwright);
+});

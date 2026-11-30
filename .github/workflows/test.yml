@@ -2,6 +2,9 @@
 #
 # Runs npm test on Node 22: on Linux and macOS with Ghostscript, and once on Linux without it,
 # to prove that PDF/X-4 still needs nothing else and that the other formats fail politely.
+# It also proves that the type declarations still emit. A Windows row runs without Ghostscript: the
+# tool has never been run there, so that row is experimental and cannot turn the workflow red.
+# The release workflow calls this file before it publishes.
 
 name: test
 
@@ -10,6 +13,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,9 +24,11 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }}, ${{ matrix.ghostscript && 'with' || 'without' }} Ghostscript
+    name: ${{ matrix.os }}, ${{ matrix.ghostscript && 'with' || 'without' }} Ghostscript${{ matrix.experimental && ' (experimental)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # Only the rows marked experimental may fail without failing the workflow.
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
@@ -33,10 +39,13 @@ jobs:
             ghostscript: true
           - os: ubuntu-latest
             ghostscript: false
+          - os: windows-latest
+            ghostscript: false
+            experimental: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
@@ -54,6 +63,9 @@ jobs:
         run: gs --version
 
       - run: npm ci
+
+      - name: Emit the type declarations
+        run: npm run types
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
