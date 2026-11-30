@@ -100,6 +100,10 @@ test('a page count that changed is refused', async () => {
   const after = await pagesWith(() => ({}));
   assert.throws(
     () => comparePages(before, after, { dpi: 300, transparency: transparencyOf(NONE, NONE) }),
-    /^Error: Ghostscript wrote 1 page\(s\) where 2 were expected\.$/,
+    /^OpenPressError: Ghostscript wrote 1 page\(s\) where 2 were expected\.$/,
+  );
+  assert.throws(
+    () => comparePages(before, after, { dpi: 300, transparency: transparencyOf(NONE, NONE) }),
+    { code: 'GHOSTSCRIPT_FAILED' },
   );
 });

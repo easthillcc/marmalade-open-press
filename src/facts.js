@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { PDFArray, PDFDict, PDFHexString, PDFRawStream, PDFString } from 'pdf-lib';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { name, readStream } from './pdf.js';
 
 /** @typedef {{x: number, y: number, width: number, height: number}} Box */
@@ -31,7 +32,7 @@ function outputProfile(doc) {
   const intents = doc.catalog.lookup(name('OutputIntents'));
   const intent = intents instanceof PDFArray && intents.size() > 0 ? intents.lookup(0) : undefined;
   const embedded = intent instanceof PDFDict ? intent.lookup(name('DestOutputProfile')) : undefined;
-  if (!(embedded instanceof PDFRawStream)) throw new Error(NO_PROFILE_MESSAGE);
+  if (!(embedded instanceof PDFRawStream)) throw new OpenPressError(ERROR_CODES.INVALID_PDF, NO_PROFILE_MESSAGE);
 
   const identifier = intent.lookup(name('OutputConditionIdentifier'));
   const description =

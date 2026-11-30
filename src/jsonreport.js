@@ -73,9 +73,12 @@ export function jsonReport({ report, exported, format, files, exitCode }) {
 
 /**
  * What --json prints when a run fails: wrong usage, a file that cannot be read, a format without Ghostscript.
+ * The field code is the code of the error (see ERROR_CODES) for a failure the tool explains itself, and null for any
+ * other failure, so the field is always there.
  * @param {string} message  One plain sentence.
- * @returns {{tool: string, version: string, ok: false, exitCode: 2, error: string}}
+ * @param {string | null} [code]  The code of the error, or null when the failure has none.
+ * @returns {{tool: string, version: string, ok: false, exitCode: 2, error: string, code: string | null}}
  */
-export function jsonError(message) {
-  return { tool: TOOL, version: VERSION, ok: false, exitCode: 2, error: message };
+export function jsonError(message, code = null) {
+  return { tool: TOOL, version: VERSION, ok: false, exitCode: 2, error: message, code: typeof code === 'string' ? code : null };
 }

@@ -88,15 +88,17 @@ test('--json without --check keeps exit code 0 when RGB is left, and says so in 
 
 test('with --json a failure is a JSON object too, with exit code 2', async () => {
   const cases = [
-    [['no-such-page.html', 'never-written.local.pdf', '--json'], 'Cannot read no-such-page.html.'],
-    [['a.html', 'b.pdf', '--json', '--chek'], 'Unknown option --chek. See open-press --help.'],
-    [['a.html', 'b.pdf', '--json', '--bleed', '-3'], 'The bleed is a size in millimetres, 0 or more.'],
-    [['only-one.html', '--json'], 'open-press takes an input and an output. See open-press --help.'],
+    [['no-such-page.html', 'never-written.local.pdf', '--json'], 'Cannot read no-such-page.html.', 'INPUT_NOT_FOUND'],
+    [['a.html', 'b.pdf', '--json', '--chek'], 'Unknown option --chek. See open-press --help.', 'INVALID_OPTION'],
+    [['a.html', 'b.pdf', '--json', '--bleed', '-3'], 'The bleed is a size in millimetres, 0 or more.', 'INVALID_OPTION'],
+    [['only-one.html', '--json'], 'open-press takes an input and an output. See open-press --help.', 'INVALID_OPTION'],
+    [['<p>Hello</p>', 'b.local.pdf', '--json', '--profile', 'no-such.icc'], 'Cannot read the profile no-such.icc.', 'INVALID_PROFILE'],
+    [['a.html', 'b.pdf', '--json', '--colours', 'baroque'], 'There is no colour preset called "baroque".', 'INVALID_COLOUR_TABLE'],
   ];
-  for (const [argv, message] of cases) {
+  for (const [argv, message, errorCode] of cases) {
     const { code, out } = await open(...argv);
     assert.equal(code, 2);
-    assert.deepEqual(JSON.parse(out), { tool: 'Marmalade Open Press', version: VERSION, ok: false, exitCode: 2, error: message });
+    assert.deepEqual(JSON.parse(out), { tool: 'Marmalade Open Press', version: VERSION, ok: false, exitCode: 2, error: message, code: errorCode });
   }
   const usage = await open('only-one.html', '--json');
   assert.match(usage.err, /Usage: open-press/);

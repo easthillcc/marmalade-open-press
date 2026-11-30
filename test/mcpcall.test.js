@@ -49,7 +49,7 @@ test('toArgv refuses a missing, unknown or mistyped argument in one plain senten
     [{ input: 'a.html', output: 'a.pdf', underlay: [3, 2, '2'] }, 'underlay is three percentages, such as [3, 2, 2].'],
   ];
   for (const [args, message] of cases) {
-    assert.throws(() => toArgv(args), { message });
+    assert.throws(() => toArgv(args), { message, code: 'INVALID_OPTION' });
   }
 });
 
@@ -64,12 +64,15 @@ test('arguments the tool cannot use are an error result, not a crash', async () 
   for (const args of [undefined, { input: 'a.html' }, { input: 'a.html', output: 'a.pdf', bleed: -3 }, { input: 'no-such-page.html', output: 'never-written.local.pdf' }]) {
     const result = await callTool({ name: 'html_to_print_pdf', arguments: args });
     assert.equal(result.isError, true);
-    assert.deepEqual(Object.keys(result.structuredContent), ['tool', 'version', 'ok', 'exitCode', 'error']);
+    assert.deepEqual(Object.keys(result.structuredContent), ['tool', 'version', 'ok', 'exitCode', 'error', 'code']);
     assert.equal(result.structuredContent.exitCode, 2);
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   }
   assert.equal((await call({ input: 'no-such-page.html', output: 'never-written.local.pdf' })).structuredContent.error, 'Cannot read no-such-page.html.');
   assert.equal((await call({ input: 'a.html', output: 'a.pdf', bleed: -3 })).structuredContent.error, 'The bleed is a size in millimetres, 0 or more.');
+  assert.equal((await call({ input: 'no-such-page.html', output: 'never-written.local.pdf' })).structuredContent.code, 'INPUT_NOT_FOUND');
+  assert.equal((await call({ input: 'a.html', output: 'a.pdf', bleed: -3 })).structuredContent.code, 'INVALID_OPTION');
+  assert.equal((await call({ input: 'a.html' })).structuredContent.code, 'INVALID_OPTION');
 });
 
 test('a page becomes a PDF/X-4, and the report comes back as text and as structured content', async (t) => {

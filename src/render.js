@@ -7,6 +7,7 @@ import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { exactPageBoxes } from './exactboxes.js';
 import { readPageSize } from './pagerule.js';
 import { defaultPageCss, namesPageSize, parsePageSize } from './pagesize.js';
@@ -43,14 +44,14 @@ async function launchChromium() {
     ({ chromium } = await import('playwright'));
   } catch (error) {
     if (error?.code === 'ERR_MODULE_NOT_FOUND') {
-      throw new Error('Playwright is needed to draw a page. Install it with "npm install playwright", then "npx playwright install chromium".', { cause: error });
+      throw new OpenPressError(ERROR_CODES.PLAYWRIGHT_MISSING, 'Playwright is needed to draw a page. Install it with "npm install playwright", then "npx playwright install chromium".', { cause: error });
     }
     throw error;
   }
   try {
     return await chromium.launch();
   } catch (error) {
-    if (/Executable doesn't exist/.test(error.message)) throw new Error(CHROMIUM_MISSING, { cause: error });
+    if (/Executable doesn't exist/.test(error.message)) throw new OpenPressError(ERROR_CODES.CHROMIUM_MISSING, CHROMIUM_MISSING, { cause: error });
     throw error;
   }
 }
@@ -78,22 +79,22 @@ export function inputUrl(input) {
 export async function render(input, options = {}) {
   const { bleed = 0, timeout = 30000, waitUntil = 'networkidle', browser: given } = options;
   if (typeof bleed !== 'number' || !Number.isFinite(bleed) || bleed < 0) {
-    throw new Error('The bleed is a size in millimetres, 0 or more.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The bleed is a size in millimetres, 0 or more.');
   }
   if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout < 0) {
-    throw new Error('The timeout is a time in milliseconds, 0 or more, and 0 means no limit.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The timeout is a time in milliseconds, 0 or more, and 0 means no limit.');
   }
   if (!WAIT_UNTIL.includes(waitUntil)) {
-    throw new Error('The waitUntil option is "load", "domcontentloaded" or "networkidle".');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The waitUntil option is "load", "domcontentloaded" or "networkidle".');
   }
   if (given !== undefined && typeof given?.newPage !== 'function') {
-    throw new Error('The browser option is a Playwright browser that is already launched.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The browser option is a Playwright browser that is already launched.');
   }
   const url = inputUrl(input);
   if (url !== null && url.startsWith('file:')) {
     // Chromium's own error for a missing file is not worth showing a person, so check first.
     await access(new URL(url)).catch(() => {
-      throw new Error(`Cannot read ${input}.`);
+      throw new OpenPressError(ERROR_CODES.INPUT_NOT_FOUND, `Cannot read ${input}.`);
     });
   }
 
@@ -111,7 +112,7 @@ export async function render(input, options = {}) {
       }
     } catch (error) {
       if (error?.name === 'TimeoutError') {
-        throw new Error(`The page did not finish loading within ${timeout} ms. Raise the timeout option, or use waitUntil "load".`, { cause: error });
+        throw new OpenPressError(ERROR_CODES.PAGE_TIMEOUT, `The page did not finish loading within ${timeout} ms. Raise the timeout option, or use waitUntil "load".`, { cause: error });
       }
       throw error;
     }

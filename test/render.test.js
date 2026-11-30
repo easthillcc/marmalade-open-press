@@ -103,6 +103,7 @@ test('a page that names its own size keeps it, whatever the bleed', async () => 
 
 test('render refuses a bleed that is not a size', async () => {
   await assert.rejects(render('<p>Hello</p>', { bleed: -1 }), /The bleed is a size in millimetres, 0 or more\./);
+  await assert.rejects(render('<p>Hello</p>', { bleed: -1 }), { code: 'INVALID_OPTION' });
 });
 
 test('the size in a linked stylesheet is read too, even inside @media print', async (t) => {
@@ -174,6 +175,7 @@ test('render prints a file, with its images and backgrounds', async () => {
 
 test('render refuses a file that is not there', async () => {
   await assert.rejects(render('examples/no-such-page.html'), /Cannot read examples\/no-such-page\.html/);
+  await assert.rejects(render('examples/no-such-page.html'), { code: 'INPUT_NOT_FOUND' });
 });
 
 test('render refuses a timeout that is not a time', async () => {
@@ -206,6 +208,7 @@ test('a page that does not finish loading in time gives one plain sentence, with
   await assert.rejects(render(url, { timeout: 300 }), (error) => {
     assert.match(error.message, /^The page did not finish loading within 300 ms\..*timeout/);
     assert.equal(error.cause.name, 'TimeoutError');
+    assert.equal(error.code, 'PAGE_TIMEOUT');
     return true;
   });
 });

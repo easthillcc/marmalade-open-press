@@ -57,7 +57,7 @@ test('a PDF with no title is Untitled, as in the PDF/X-4', async () => {
 test('a PDF that names no output profile is refused in plain words', async () => {
   const plain = await PDFDocument.create();
   plain.addPage([200, 100]);
-  assert.throws(() => readFacts(plain), /^Error: This PDF names no output profile\. Give it the PDF that convert returned\.$/);
+  assert.throws(() => readFacts(plain), /^OpenPressError: This PDF names no output profile\. Give it the PDF that convert returned\.$/);
 
   const emptied = await x4();
   emptied.catalog.set(PDFName.of('OutputIntents'), emptied.context.obj([]));

@@ -291,6 +291,8 @@ test('another format without Ghostscript exits with 2 and says how to install it
     assert.equal(code, 2);
     assert.equal(out, '');
     assert.equal(err, GHOSTSCRIPT_MISSING);
+    const json = await open('no-such-page.html', output, '--format', format, '--json');
+    assert.equal(JSON.parse(json.out).code, 'GHOSTSCRIPT_MISSING');
   }
 });
 

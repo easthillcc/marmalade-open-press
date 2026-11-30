@@ -5,6 +5,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { PDFArray, PDFDict, PDFHexString, PDFRef, PDFString } from 'pdf-lib';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { name } from './pdf.js';
 import { addOutputIntent } from './pdfx.js';
 import { PRODUCER } from './version.js';
@@ -133,7 +134,7 @@ function removeAnnotations(doc) {
 function setBoxes(doc, boxes) {
   const pages = doc.getPages();
   if (pages.length !== boxes.length) {
-    throw new Error(`Ghostscript wrote ${pages.length} page(s) where ${boxes.length} were expected.`);
+    throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_FAILED, `Ghostscript wrote ${pages.length} page(s) where ${boxes.length} were expected.`);
   }
   pages.forEach((page, index) => {
     const { media, trim, bleed } = boxes[index];

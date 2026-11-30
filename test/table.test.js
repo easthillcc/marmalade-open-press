@@ -65,4 +65,7 @@ test('a missing file, broken JSON and a faulty entry each get a plain message', 
   await assert.rejects(loadColourTable(join(folder, 'absent.json')), /Cannot read the colour table/);
   await assert.rejects(loadColourTable(broken), /not valid JSON/);
   await assert.rejects(loadColourTable(faulty), /entry 1 .*cmyk/);
+  for (const path of [join(folder, 'absent.json'), broken, faulty, 'baroque']) {
+    await assert.rejects(loadColourTable(path), { code: 'INVALID_COLOUR_TABLE' });
+  }
 });

@@ -6,6 +6,7 @@
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { isPresetName } from './table.js';
 
 /**
@@ -58,16 +59,16 @@ function isInside(root, path) {
  * own file:// or network sub-resources.
  * @param {Record<string, unknown>} args  The arguments, already checked for their types.
  * @returns {Promise<Record<string, unknown>>}  The arguments, with the paths made absolute inside the root.
- * @throws {Error} One plain sentence, when the root is not a folder or an argument is outside it.
+ * @throws {OpenPressError} One plain sentence, when the root is not a folder or an argument is outside it.
  */
 export async function confineArguments(args) {
   const configured = rootFolder();
   if (configured === null) return args;
   const root = await realpath(resolve(configured)).catch(() => null);
   if (root === null || !(await stat(root)).isDirectory()) {
-    throw new Error(`OPEN_PRESS_ROOT must name a folder that exists (${configured}).`);
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `OPEN_PRESS_ROOT must name a folder that exists (${configured}).`);
   }
-  const refusal = (name) => new Error(`${name} must be inside the folder the server is confined to (${root}).`);
+  const refusal = (name) => new OpenPressError(ERROR_CODES.OUTSIDE_ROOT, `${name} must be inside the folder the server is confined to (${root}).`);
   /**
    * @param {string} name  The argument.
    * @param {string} path  Its path, as given.

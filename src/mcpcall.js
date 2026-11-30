@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { run } from './cli.js';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { INVALID_PARAMS, RpcError } from './jsonrpc.js';
 import { jsonError } from './jsonreport.js';
 import { confineArguments } from './mcproot.js';
@@ -19,23 +20,23 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
  * the command line checks every value itself, and explains what is wrong with one.
  * @param {unknown} args  The arguments as the assistant sent them.
  * @returns {string[]}  The command line: --json and --check, the options, then the input and the output.
- * @throws {Error} One plain sentence, when an argument is missing, unknown or of the wrong type.
+ * @throws {OpenPressError} One plain sentence, when an argument is missing, unknown or of the wrong type.
  */
 export function toArgv(args) {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Error('The arguments are one object, with at least input and output.');
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The arguments are one object, with at least input and output.');
   const unknown = Object.keys(args).find((key) => !NAMES.includes(key));
-  if (unknown !== undefined) throw new Error(`There is no argument called "${unknown}". The arguments are ${NAMES.join(', ')}.`);
+  if (unknown !== undefined) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `There is no argument called "${unknown}". The arguments are ${NAMES.join(', ')}.`);
   const { input, output, profile, underlay, colours, bleed, format, dpi } = args;
-  if (!isText(input)) throw new Error('input is the page to print: the path of an HTML file, a URL, or HTML markup.');
-  if (!isText(output)) throw new Error('output is the path of the file to write, such as poster.pdf.');
+  if (!isText(input)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'input is the page to print: the path of an HTML file, a URL, or HTML markup.');
+  if (!isText(output)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'output is the path of the file to write, such as poster.pdf.');
   for (const [name, value] of Object.entries({ profile, colours, format })) {
-    if (value !== undefined && !isText(value)) throw new Error(`${name} is a string that is not empty.`);
+    if (value !== undefined && !isText(value)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `${name} is a string that is not empty.`);
   }
   for (const [name, value] of Object.entries({ bleed, dpi })) {
-    if (value !== undefined && !isNumber(value)) throw new Error(`${name} is a number.`);
+    if (value !== undefined && !isNumber(value)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `${name} is a number.`);
   }
   if (underlay !== undefined && !(Array.isArray(underlay) && underlay.length === 3 && underlay.every(isNumber))) {
-    throw new Error('underlay is three percentages, such as [3, 2, 2].');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'underlay is three percentages, such as [3, 2, 2].');
   }
   // Each value is joined to its option with "=", so that one that starts with a minus sign is not taken for an option.
   const options = { profile, underlay: underlay?.join(','), colours, bleed, format, dpi };
@@ -71,7 +72,7 @@ export async function callTool(params) {
     toArgv(args); // the types first, so that a wrong argument is named as before
     argv = toArgv(await confineArguments(args));
   } catch (error) {
-    return toolResult(jsonError(error.message));
+    return toolResult(jsonError(error.message, error instanceof OpenPressError ? error.code : null));
   }
   // The JSON is the only thing run gives to out. The lines for a person are already in it, so they are dropped.
   const out = [];

@@ -6,6 +6,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFStream } from 'pdf-lib';
 import { colourRules } from './colour.js';
 import { recolour } from './content.js';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { convertImages } from './images.js';
 import { greyMasks, luminosityMaskForms } from './masks.js';
 import { contentStreams, everyDict, isRgbSpace, name, readStream, rgbSpaceNames, writeStream } from './pdf.js';
@@ -54,10 +55,10 @@ export async function convert(pdfBytes, options = {}) {
   const { underlay = [0, 0, 0], bleed = 0 } = options;
   const isPercent = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
   if (!Array.isArray(underlay) || underlay.length !== 3 || !underlay.every(isPercent)) {
-    throw new Error('The underlay is three percentages from 0 to 100, such as [3, 2, 2].');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The underlay is three percentages from 0 to 100, such as [3, 2, 2].');
   }
   if (typeof bleed !== 'number' || !Number.isFinite(bleed) || bleed < 0) {
-    throw new Error('The bleed is a size in millimetres, 0 or more.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The bleed is a size in millimetres, 0 or more.');
   }
   const table = checkColourTable(options.colours ?? []);
 

@@ -5,6 +5,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PDFDict, PDFHexString, PDFName, PDFString } from 'pdf-lib';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { PRODUCER } from './version.js';
 
 const POINTS_PER_MM = 72 / 25.4;
@@ -199,7 +200,7 @@ function setBoxes(doc, bleed) {
  */
 function setPageBoxes(page, inset) {
   const { x, y, width, height } = page.getMediaBox();
-  if (inset * 2 >= Math.min(width, height)) throw new Error('The bleed is larger than the page.');
+  if (inset * 2 >= Math.min(width, height)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The bleed is larger than the page.');
   page.setBleedBox(x, y, width, height);
   page.setTrimBox(x + inset, y + inset, width - 2 * inset, height - 2 * inset);
 }

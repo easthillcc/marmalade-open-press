@@ -113,6 +113,7 @@ test('the server speaks newline-delimited JSON-RPC on its standard streams, and 
   const failed = byId.get(5).result;
   assert.equal(failed.isError, true);
   assert.equal(failed.structuredContent.error, 'Cannot read no-such-page.html.');
+  assert.equal(failed.structuredContent.code, 'INPUT_NOT_FOUND');
   assert.deepEqual(byId.get(6).error, { code: -32602, message: 'Unknown tool: make_coffee' });
   assert.deepEqual(byId.get(7).error, { code: -32601, message: 'Method not found: prompts/list' });
 });
@@ -127,5 +128,6 @@ test('without Chromium, the tool answers with one plain line that says how to in
   const { result } = JSON.parse(stdout);
   assert.equal(result.isError, true);
   assert.equal(result.structuredContent.error, CHROMIUM_MISSING);
+  assert.equal(result.structuredContent.code, 'CHROMIUM_MISSING');
   assert.match(CHROMIUM_MISSING, /npx -y -p marmalade-open-press playwright install chromium/);
 });

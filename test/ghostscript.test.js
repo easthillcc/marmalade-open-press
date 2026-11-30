@@ -32,7 +32,7 @@ test('a missing Ghostscript has no version, and a job says how to install it', a
   let folderUsed;
   await assert.rejects(
     ghostscriptIn({ 'note.txt': 'hello' }, ['-q'], async (folder) => { folderUsed = folder; }),
-    (error) => error.message === GHOSTSCRIPT_MISSING,
+    (error) => error.message === GHOSTSCRIPT_MISSING && error.code === 'GHOSTSCRIPT_MISSING',
   );
   assert.equal(folderUsed, undefined);
 });
@@ -53,6 +53,7 @@ test('a program that is there but does not answer --version gives a plain messag
     ghostscriptVersion(),
     (error) => error.message === `${broken} did not answer --version, so it is not a working Ghostscript. Check OPEN_PRESS_GS or reinstall Ghostscript.`,
   );
+  await assert.rejects(ghostscriptVersion(), { code: 'GHOSTSCRIPT_FAILED' });
 });
 
 test('Ghostscript gives its version', { skip: !hasGhostscript }, async () => {
@@ -82,7 +83,7 @@ test('a job that fails says so in one line, and the scratch folder is still remo
   process.env.TMPDIR = parent;
   await assert.rejects(
     ghostscriptIn({}, ['-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=no-such-device', '-c', 'quit'], async () => { collected = true; }),
-    (error) => /^Ghostscript could not finish: .+/.test(error.message) && !error.message.includes('\n'),
+    (error) => /^Ghostscript could not finish: .+/.test(error.message) && !error.message.includes('\n') && error.code === 'GHOSTSCRIPT_FAILED',
   );
   process.env.TMPDIR = before ?? '';
   if (before === undefined) delete process.env.TMPDIR;

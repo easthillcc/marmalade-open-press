@@ -7,6 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 
 /**
  * @typedef {object} Profile
@@ -37,15 +38,15 @@ export async function openProfile(profile) {
   }
   if (typeof profile === 'string') {
     const bytes = await readProfileFile(profile);
-    if (!isCmykProfile(bytes)) throw new Error(`${profile} is not a CMYK ICC profile.`);
+    if (!isCmykProfile(bytes)) throw new OpenPressError(ERROR_CODES.INVALID_PROFILE, `${profile} is not a CMYK ICC profile.`);
     return { source: profile, bytes, description: describe(bytes), standIn: false };
   }
   if (!(profile instanceof Uint8Array)) {
-    throw new Error('The profile is the path of an ICC profile file, or the profile\'s bytes.');
+    throw new OpenPressError(ERROR_CODES.INVALID_PROFILE, 'The profile is the path of an ICC profile file, or the profile\'s bytes.');
   }
   // Copied, so that a caller who changes their array later cannot change the profile mid-conversion.
   const bytes = Buffer.from(profile);
-  if (!isCmykProfile(bytes)) throw new Error('The profile given is not a CMYK ICC profile.');
+  if (!isCmykProfile(bytes)) throw new OpenPressError(ERROR_CODES.INVALID_PROFILE, 'The profile given is not a CMYK ICC profile.');
   const scratch = await mkdtemp(join(tmpdir(), 'open-press-profile-'));
   try {
     const source = join(scratch, 'profile.icc');
@@ -53,7 +54,7 @@ export async function openProfile(profile) {
     return { source, bytes, description: describe(bytes), standIn: false, scratch };
   } catch {
     await rm(scratch, { recursive: true, force: true });
-    throw new Error('Cannot keep a copy of the profile to work from.');
+    throw new OpenPressError(ERROR_CODES.INVALID_PROFILE, 'Cannot keep a copy of the profile to work from.');
   }
 }
 
@@ -268,6 +269,6 @@ async function readProfileFile(path) {
   try {
     return await readFile(path);
   } catch {
-    throw new Error(`Cannot read the profile ${path}.`);
+    throw new OpenPressError(ERROR_CODES.INVALID_PROFILE, `Cannot read the profile ${path}.`);
   }
 }
