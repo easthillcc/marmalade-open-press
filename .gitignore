@@ -9,3 +9,4 @@ probe.local/
 verify.local/
 out.local/
 *.local-*.pgm
+types/
