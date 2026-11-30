@@ -206,7 +206,7 @@ test('a page that does not finish loading in time gives one plain sentence, with
   t.after(() => { server.closeAllConnections(); server.close(); });
   const url = `http://127.0.0.1:${server.address().port}/`;
   await assert.rejects(render(url, { timeout: 300 }), (error) => {
-    assert.match(error.message, /^The page did not finish loading within 300 ms\..*timeout/);
+    assert.match(error.message, /^The page did not finish loading within 300 ms\.$/);
     assert.equal(error.cause.name, 'TimeoutError');
     assert.equal(error.code, 'PAGE_TIMEOUT');
     return true;

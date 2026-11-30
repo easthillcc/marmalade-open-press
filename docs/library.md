@@ -34,7 +34,7 @@ The package is ES modules, for Node 22 or later. TypeScript declarations ship wi
 | `waitUntil` | when the page counts as loaded: `'load'`, `'domcontentloaded'` or `'networkidle'`. | `'networkidle'`, so images and web fonts have arrived before the page is printed |
 | `browser` | a Playwright `Browser` that you launched. See below. | `render` launches its own Chromium and closes it |
 
-A page that does not finish loading within the timeout fails with the code `PAGE_TIMEOUT`. Raise `timeout`, or use `waitUntil: 'load'`.
+A page that does not finish loading within the timeout fails with the code `PAGE_TIMEOUT`. To fix it, raise `timeout`, or use `waitUntil: 'load'`, which does not wait for the network to go quiet. The error message does not say this, because the command line and the MCP tool have no such option.
 
 ### One Chromium for many PDFs
 

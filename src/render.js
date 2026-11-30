@@ -43,7 +43,9 @@ async function launchChromium() {
   try {
     ({ chromium } = await import('playwright'));
   } catch (error) {
-    if (error?.code === 'ERR_MODULE_NOT_FOUND') {
+    // Node's message names the package it could not find ("Cannot find package 'playwright' imported from ..."), so a
+    // module that Playwright itself needs, or any other, is not mistaken for Playwright being absent.
+    if (error?.code === 'ERR_MODULE_NOT_FOUND' && /^Cannot find package 'playwright' /.test(error.message)) {
       throw new OpenPressError(ERROR_CODES.PLAYWRIGHT_MISSING, 'Playwright is needed to draw a page. Install it with "npm install playwright", then "npx playwright install chromium".', { cause: error });
     }
     throw error;
@@ -112,7 +114,7 @@ export async function render(input, options = {}) {
       }
     } catch (error) {
       if (error?.name === 'TimeoutError') {
-        throw new OpenPressError(ERROR_CODES.PAGE_TIMEOUT, `The page did not finish loading within ${timeout} ms. Raise the timeout option, or use waitUntil "load".`, { cause: error });
+        throw new OpenPressError(ERROR_CODES.PAGE_TIMEOUT, `The page did not finish loading within ${timeout} ms.`, { cause: error });
       }
       throw error;
     }
