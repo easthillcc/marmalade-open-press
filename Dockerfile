@@ -55,9 +55,6 @@ COPY skills ./skills
 COPY NOTICE LICENSE ./
 RUN ln -s /opt/open-press/bin/open-press.js /usr/local/bin/open-press
 
-# Chromium and its browsers already live in the base image; npm ci must not download them again.
-ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-
 USER pwuser
 WORKDIR /work
 ENTRYPOINT ["open-press"]

@@ -22,6 +22,8 @@ concurrency:
 jobs:
   check:
     name: Tag matches package.json
+    # A pre-release also fires release: published. It publishes nothing; the jobs that need this one are skipped too.
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -57,7 +57,7 @@ The server talks on standard input and output, so the container needs `-i` and n
 }
 ```
 
-Replace `/path/to/your/work` with the folder the assistant may read and write. It sees that folder as `/work`, and nothing else on your machine, which is the point: the [server's note in SECURITY.md](../SECURITY.md#the-mcp-server) says it is not confined to a folder, and in a container it is confined to the one you mount. Tell the assistant to use paths under `/work`.
+Replace `/path/to/your/work` with the folder the assistant may read and write. It sees that folder as `/work`, and nothing else on your machine, which is the point: the [server's note in SECURITY.md](../SECURITY.md#the-mcp-server) says it is confined to a folder only when you set `OPEN_PRESS_ROOT`, and in a container the mounted folder is the boundary. To have the server refuse paths outside `/work` as well, add `"-e", "OPEN_PRESS_ROOT=/work"` before the image name. Tell the assistant to use paths under `/work`. The paths in the report are paths inside the container, such as `/work/flyer.pdf`.
 
 ## The sandbox
 
@@ -96,7 +96,7 @@ On an arm64 machine (Apple silicon, through Docker on OrbStack), with the image 
 
 - `poster.html` from `examples/` with `--bleed 3 --check`, and again with `--format x1a`, wrote their PDFs and printed the usual report. The x1a run said `Format: PDF/X-1a:2001, written by Ghostscript 10.06.0`. `--format tiff` wrote a TIFF.
 - `gs --version` in the image says 10.06.0.
-- The project's tests, run in the container on a copy of the repository (`npm ci`, `npm test`): 275 tests, 275 passed, none skipped.
+- The project's tests, run in the container on a copy of the repository (`npm ci`, `npm test`): all passed, none skipped.
 - `open-press mcp` over `docker run -i` answered an `initialize` request.
 - Chromium started with its sandbox off as `pwuser` with no extra flags, and with its sandbox on only with `--cap-add=SYS_ADMIN`.
 

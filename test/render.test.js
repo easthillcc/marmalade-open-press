@@ -237,7 +237,7 @@ test('a browser the caller launched is left open even when the page does not loa
   assert.equal(browser.contexts().flatMap((context) => context.pages()).length, 0, 'render left a page open');
 });
 
-test('importing the library does not load Playwright, and a given browser means render never does', async (t) => {
+test('importing the library does not load Playwright', async (t) => {
   const folder = await scratchFolder(t);
   // A resolve hook that says so whenever anything asks for playwright.
   await writeFile(join(folder, 'hook.mjs'), "export async function resolve(specifier, context, next) { if (/^playwright/.test(specifier)) console.log('PLAYWRIGHT'); return next(specifier, context); }");

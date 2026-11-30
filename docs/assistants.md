@@ -185,11 +185,11 @@ Set `OPEN_PRESS_ROOT` to a folder, and the files that the tool's arguments name 
 
 With a root set:
 
-- `output`, `profile`, a `colours` path, and an `input` that is a file path or a `file://` URL must resolve inside the folder. `..` and symbolic links are followed first, so a link that points out of the folder does not get a file out of it. A link that points nowhere is refused.
+- `output`, `profile`, a `colours` path, and an `input` that is a file path or a `file://` URL must resolve inside the folder. `..` and symbolic links are followed first, so a link that points out of the folder does not get a file out of it. A link that points nowhere is refused. The files the run writes, the PDF and every TIFF page, are never written through a link: a link at the name is removed and a real file is created in its place.
 - A relative path is read from the folder, not from where the server was started.
 - A preset such as `classic` is always accepted.
 - An `http` or `https` address and HTML markup as `input` are still allowed. The folder confines files, not the network.
 - A path outside the folder gives a failed result with the code `OUTSIDE_ROOT`. A root that is not a folder that exists gives `INVALID_OPTION`.
 - The report shows real paths, with links resolved, in `files`.
 
-This is a guard on the arguments, not a sandbox. The page that is drawn can still load its own `file://` and network resources, and its scripts still run. To confine the page as well, run the server in a container; see [Docker](docker.md).
+This is a guard on the arguments, not a sandbox. The check is made before the run, so someone else changing folders inside the root while the run works can still redirect it. A hard link inside the root to a file outside it cannot be told apart by its path, and is overwritten. The page that is drawn can still load its own `file://` and network resources, and its scripts still run. To confine the page as well, run the server in a container; see [Docker](docker.md).

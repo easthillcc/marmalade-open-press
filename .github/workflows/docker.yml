@@ -18,6 +18,7 @@ on:
       - bin/**
       - presets/** # copied into the image
       - skills/** # copied into the image
+      - examples/** # the job runs the example poster
       - .github/workflows/docker.yml
   pull_request:
     paths:
@@ -29,6 +30,7 @@ on:
       - bin/**
       - presets/**
       - skills/**
+      - examples/**
       - .github/workflows/docker.yml
   workflow_dispatch:
 

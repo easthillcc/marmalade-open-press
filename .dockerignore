@@ -12,7 +12,6 @@ scripts
 *.pdf
 *.tif
 *.md
-!LICENSE
 .DS_Store
 *.local.*
 *.local-*.tif
