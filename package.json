@@ -35,7 +35,7 @@
     "test": "node --test",
     "example": "node bin/open-press.js examples/poster.html examples/poster.pdf --bleed 3 --check && node bin/open-press.js examples/back-cover.html examples/back-cover.pdf --check",
     "example:x1a": "node bin/open-press.js examples/poster.html examples/poster-x1a.pdf --bleed 3 --format x1a --check",
-    "types": "tsc -p tsconfig.json",
+    "types": "node -e \"require('node:fs').rmSync('types',{recursive:true,force:true})\" && tsc -p tsconfig.json",
     "prepack": "npm run types"
   },
   "keywords": [
