@@ -55,8 +55,14 @@ test('the npm package carries the command and the skill, and no new dependency',
   const manifest = await readJson('package.json');
   assert.deepEqual(manifest.bin, { 'open-press': 'bin/open-press.js' });
   assert.ok(manifest.files.includes('skills'));
-  assert.deepEqual(manifest.dependencies, { 'pdf-lib': '1.17.1', playwright: '1.65.0', sharp: '0.35.5' });
-  assert.equal(manifest.devDependencies, undefined);
+  // The policy, not the values: three runtime dependencies, one dev dependency, every version pinned exactly.
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['pdf-lib', 'playwright', 'sharp']);
+  assert.deepEqual(Object.keys(manifest.devDependencies), ['typescript']);
+  for (const [name, version] of Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, `${name} is pinned exactly`);
+  }
+  assert.ok(manifest.files.includes('types'));
+  assert.equal(manifest.exports['.'].default, './src/index.js');
 });
 
 test('the skill is an Agent Skill: a name that matches its folder, a description, and the command to run', async () => {
