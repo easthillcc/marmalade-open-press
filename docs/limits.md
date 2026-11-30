@@ -16,6 +16,6 @@ Every tool has a list of things it will not do. This is ours, and it is shorter 
 - The resolution is measured for images drawn on the page and in forms, not for images in patterns, such as a tiled CSS background.
 - A gradient inside a soft mask is converted to CMYK like any other, so its opacity follows the profile rather than the luminosity.
 - Total ink is measured and reported, not limited.
-- Windows is not tested.
+- Windows is not proven. The tests run there as an experiment only.
 - The PDF rewriting rests on pdf-lib, whose last release was in November 2021. See [the roadmap](roadmap.md#a-dependency-to-watch).
 - The file is PDF/X-4, PDF/X-1a or PDF/X-3 in structure, but it is not a certificate. The printer's preflight has the last word.
