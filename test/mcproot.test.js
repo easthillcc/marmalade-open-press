@@ -4,12 +4,13 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { callTool } from '../src/mcpcall.js';
-import { confineArguments } from '../src/mcproot.js';
+import { run } from '../src/cli.js';
+import { confineArguments, writeConfined } from '../src/mcproot.js';
 
 const SMALL = '<style>@page { size: 50mm 50mm; margin: 0 }</style><p style="color: #333">Hello</p>';
 const call = (args) => callTool({ name: 'html_to_print_pdf', arguments: args });
@@ -122,4 +123,70 @@ test('a run inside the root works, with a relative input and output and the clas
   assert.equal(result.isError, false);
   assert.deepEqual(result.structuredContent.files, [join(root, 'out.pdf')]);
   assert.equal((await readFile(join(root, 'out.pdf'))).toString('latin1', 0, 8), '%PDF-1.6');
+});
+
+const gsMissing = (await import('../src/ghostscript.js')).ghostscriptVersion().then((version) => version === null);
+
+test('a link planted at a TIFF page name is replaced, not followed, and the run succeeds', async (t) => {
+  if (await gsMissing) return t.skip('Ghostscript is not installed');
+  const { root, outside } = await confinedFolders(t);
+  const victim = join(outside, 'victim.tif');
+  await writeFile(victim, 'untouched');
+  await symlink(victim, join(root, 'out-1.tif'));
+  const result = await call({ input: SMALL, output: 'out.tif', format: 'tiff', dpi: 72 });
+  assert.equal(result.isError, false, JSON.stringify(result.structuredContent));
+  assert.equal(await readFile(victim, 'utf8'), 'untouched');
+  assert.equal((await lstat(join(root, 'out-1.tif'))).isSymbolicLink(), false);
+  assert.ok((await readFile(join(root, 'out-1.tif'))).length > 100);
+  assert.deepEqual(result.structuredContent.files, [join(root, 'out-1.tif')]);
+});
+
+test('a link at the output name of a PDF that points out of the root is refused, and its target is untouched', async (t) => {
+  const { root, outside } = await confinedFolders(t);
+  const victim = join(outside, 'victim.pdf');
+  await writeFile(victim, 'untouched');
+  await symlink(victim, join(root, 'a.pdf'));
+  const result = await call({ input: SMALL, output: 'a.pdf' });
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.code, 'OUTSIDE_ROOT');
+  assert.equal(await readFile(victim, 'utf8'), 'untouched');
+});
+
+test('writeConfined replaces a link planted at the name and refuses a folder outside the root', async (t) => {
+  const { root, outside } = await confinedFolders(t);
+  const victim = join(outside, 'victim.pdf');
+  await writeFile(victim, 'untouched');
+  await symlink(victim, join(root, 'a.pdf'));
+  await writeConfined(root, join(root, 'a.pdf'), Buffer.from('new'));
+  assert.equal(await readFile(victim, 'utf8'), 'untouched');
+  assert.equal(await readFile(join(root, 'a.pdf'), 'utf8'), 'new');
+  assert.equal((await lstat(join(root, 'a.pdf'))).isSymbolicLink(), false);
+  await assert.rejects(writeConfined(root, join(outside, 'b.pdf'), Buffer.from('x')), { code: 'OUTSIDE_ROOT' });
+  await symlink(outside, join(root, 'folder-link'));
+  await assert.rejects(writeConfined(root, join(root, 'folder-link', 'b.pdf'), Buffer.from('x')), { code: 'OUTSIDE_ROOT' });
+  await assert.rejects(readFile(join(outside, 'b.pdf')), { code: 'ENOENT' });
+});
+
+test('the plain command line still writes through a link, as it always did', async (t) => {
+  const { root, outside } = await confinedFolders(t);
+  delete process.env.OPEN_PRESS_ROOT;
+  const victim = join(outside, 'victim.pdf');
+  await writeFile(victim, 'old');
+  await symlink(victim, join(root, 'a.pdf'));
+  const code = await run([SMALL, join(root, 'a.pdf')], { out: () => {}, err: () => {} });
+  assert.equal(code, 0);
+  assert.equal((await readFile(victim)).toString('latin1', 0, 5), '%PDF-');
+  assert.equal(await readlink(join(root, 'a.pdf')), victim);
+});
+
+test('a symbolic link loop is refused as outside the root, not shown as a raw error', async (t) => {
+  const { root } = await confinedFolders(t);
+  await symlink(join(root, 'loop-b'), join(root, 'loop-a'));
+  await symlink(join(root, 'loop-a'), join(root, 'loop-b'));
+  for (const args of [{ input: SMALL, output: 'loop-a/x.pdf' }, { input: 'loop-a', output: 'a.pdf' }]) {
+    const result = await call(args);
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.code, 'OUTSIDE_ROOT');
+    assert.match(result.structuredContent.error, /must be inside the folder the server is confined to/);
+  }
 });

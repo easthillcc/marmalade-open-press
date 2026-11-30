@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 East Hill
 
-import { lstat, realpath, stat } from 'node:fs/promises';
+import { lstat, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ERROR_CODES, OpenPressError } from './errors.js';
@@ -16,6 +16,40 @@ import { isPresetName } from './table.js';
 export function rootFolder() {
   const root = process.env.OPEN_PRESS_ROOT;
   return root === undefined || root === '' ? null : root;
+}
+
+/**
+ * The real path of the folder the server is confined to.
+ * @returns {Promise<string | null>}  Null when OPEN_PRESS_ROOT is not set (no confinement).
+ * @throws {OpenPressError} One plain sentence, when the root is not a folder that exists.
+ */
+export async function confinementRoot() {
+  const configured = rootFolder();
+  if (configured === null) return null;
+  const root = await realpath(resolve(configured)).catch(() => null);
+  if (root === null || !(await stat(root).then((info) => info.isDirectory(), () => false))) {
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `OPEN_PRESS_ROOT must name a folder that exists (${configured}).`);
+  }
+  return root;
+}
+
+/**
+ * Writes one file of a confined run so that it cannot land outside the root. Whatever is at the name is removed first
+ * (a link is removed itself, never followed), and the file is then created exclusively, so a link planted in between
+ * makes the write fail instead of being followed. The real folder it goes to must be inside the root.
+ * @param {string} root  The real path of the root folder.
+ * @param {string} path  The file to write.
+ * @param {Uint8Array} data
+ * @returns {Promise<void>}
+ * @throws {OpenPressError} OUTSIDE_ROOT, when the folder of the file is not inside the root.
+ */
+export async function writeConfined(root, path, data) {
+  const folder = await realpath(dirname(resolve(path))).catch(() => null);
+  if (folder === null || !isInside(root, folder)) {
+    throw new OpenPressError(ERROR_CODES.OUTSIDE_ROOT, `The file to write must be inside the folder the server is confined to (${root}).`);
+  }
+  await rm(path, { force: true });
+  await writeFile(path, data, { flag: 'wx' });
 }
 
 /**
@@ -58,16 +92,13 @@ function isInside(root, path) {
  * is still allowed, because the root confines files, not the network, and the page that is drawn can still load its
  * own file:// or network sub-resources.
  * @param {Record<string, unknown>} args  The arguments, already checked for their types.
+ * @param {string | null} [root]  The real path from confinementRoot, when the caller already has it.
  * @returns {Promise<Record<string, unknown>>}  The arguments, with the paths made absolute inside the root.
  * @throws {OpenPressError} One plain sentence, when the root is not a folder or an argument is outside it.
  */
-export async function confineArguments(args) {
-  const configured = rootFolder();
-  if (configured === null) return args;
-  const root = await realpath(resolve(configured)).catch(() => null);
-  if (root === null || !(await stat(root)).isDirectory()) {
-    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `OPEN_PRESS_ROOT must name a folder that exists (${configured}).`);
-  }
+export async function confineArguments(args, root = undefined) {
+  if (root === undefined) root = await confinementRoot();
+  if (root === null) return args;
   const refusal = (name) => new OpenPressError(ERROR_CODES.OUTSIDE_ROOT, `${name} must be inside the folder the server is confined to (${root}).`);
   /**
    * @param {string} name  The argument.
@@ -75,7 +106,8 @@ export async function confineArguments(args) {
    * @returns {Promise<string>}  The absolute path, inside the root.
    */
   const confine = async (name, path) => {
-    const real = await realPathOrAncestor(resolve(root, path));
+    // A path that cannot be resolved at all (a symbolic link loop, a folder that cannot be read) is refused, not passed on.
+    const real = await realPathOrAncestor(resolve(root, path)).catch(() => null);
     if (real === null || !isInside(root, real)) throw refusal(name);
     return real;
   };

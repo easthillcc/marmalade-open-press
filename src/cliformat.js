@@ -47,11 +47,12 @@ export async function readFormat(values, output) {
  * @param {string} output  The output path given on the command line.
  * @param {Uint8Array[]} files  One PDF, or one TIFF per page.
  * @param {import('./export.js').Format} format
+ * @param {(path: string, data: Uint8Array) => Promise<void>} [write]  What writes one file; writeFile by default.
  * @returns {Promise<string>}  The line for the console, such as 'Wrote poster.pdf.'.
  */
-export async function writeExport(output, files, format) {
+export async function writeExport(output, files, format, write = writeFile) {
   if (format !== 'tiff') {
-    await writeFile(output, files[0]);
+    await write(output, files[0]);
     return `Wrote ${output}.`;
   }
 
@@ -59,7 +60,7 @@ export async function writeExport(output, files, format) {
   // never mixes a bare name with numbered ones.
   const names = numberedNames(output, files.length);
   for (const [index, fileName] of names.entries()) {
-    await writeFile(fileName, files[index]);
+    await write(fileName, files[index]);
   }
   if (names.length === 1) return `Wrote ${names[0]}.`;
   return `Wrote ${names.length} pages, ${names[0]} to ${names[names.length - 1]}.`;

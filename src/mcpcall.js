@@ -7,7 +7,7 @@ import { run } from './cli.js';
 import { ERROR_CODES, OpenPressError } from './errors.js';
 import { INVALID_PARAMS, RpcError } from './jsonrpc.js';
 import { jsonError } from './jsonreport.js';
-import { confineArguments } from './mcproot.js';
+import { confinementRoot, confineArguments } from './mcproot.js';
 import { HTML_TO_PRINT_PDF } from './mcptools.js';
 
 /** The names of the arguments, in the order of the schema. @type {string[]} */
@@ -67,15 +67,17 @@ export async function callTool(params) {
   if (typeof name !== 'string') throw new RpcError(INVALID_PARAMS, 'tools/call needs a tool name.');
   if (name !== HTML_TO_PRINT_PDF.name) throw new RpcError(INVALID_PARAMS, `Unknown tool: ${String(name)}`);
   let argv;
+  let root;
   try {
     const args = params.arguments ?? {};
     toArgv(args); // the types first, so that a wrong argument is named as before
-    argv = toArgv(await confineArguments(args));
+    root = await confinementRoot();
+    argv = toArgv(await confineArguments(args, root));
   } catch (error) {
     return toolResult(jsonError(error.message, error instanceof OpenPressError ? error.code : null));
   }
   // The JSON is the only thing run gives to out. The lines for a person are already in it, so they are dropped.
   const out = [];
-  await run(argv, { out: (line) => out.push(line), err: () => {} });
+  await run(argv, { out: (line) => out.push(line), err: () => {} }, undefined, root === null ? {} : { confineTo: root });
   return toolResult(JSON.parse(out.join('\n')));
 }
