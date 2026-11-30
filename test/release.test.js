@@ -55,8 +55,14 @@ test('the npm package carries the command and the skill, and no new dependency',
   const manifest = await readJson('package.json');
   assert.deepEqual(manifest.bin, { 'open-press': 'bin/open-press.js' });
   assert.ok(manifest.files.includes('skills'));
-  assert.deepEqual(manifest.dependencies, { 'pdf-lib': '1.17.1', playwright: '1.65.0', sharp: '0.35.5' });
-  assert.equal(manifest.devDependencies, undefined);
+  // The policy, not the values: three runtime dependencies, one dev dependency, every version pinned exactly.
+  assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['pdf-lib', 'playwright', 'sharp']);
+  assert.deepEqual(Object.keys(manifest.devDependencies), ['typescript']);
+  for (const [name, version] of Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, `${name} is pinned exactly`);
+  }
+  assert.ok(manifest.files.includes('types'));
+  assert.equal(manifest.exports['.'].default, './src/index.js');
 });
 
 test('the skill is an Agent Skill: a name that matches its folder, a description, and the command to run', async () => {
@@ -104,4 +110,11 @@ test('llms.txt and the docs tell an assistant about --json and the server', asyn
   assert.ok(assistants.includes(INSTALL));
   assert.ok((await read('docs/recipes.md')).includes('## Let an AI assistant make the file'));
   assert.ok((await read('SECURITY.md')).includes('## The MCP server'));
+});
+
+test('the Dockerfile builds on the Playwright image of the version package.json pins', async () => {
+  const manifest = await readJson('package.json');
+  const tags = [...(await read('Dockerfile')).matchAll(/^FROM mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-\S+/gm)];
+  assert.ok(tags.length >= 1);
+  for (const [, version] of tags) assert.equal(version, manifest.dependencies.playwright);
 });

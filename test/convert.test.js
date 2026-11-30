@@ -4,12 +4,16 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import assert from 'node:assert/strict';
+import { readdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { test } from 'node:test';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { tokenize } from '../src/content.js';
 import { convert } from '../src/convert.js';
 import { contentStreams, readStream } from '../src/pdf.js';
+import { openProfile } from '../src/profile.js';
 
 const PAGE = [
   '0.5 0.5 0.5 rg 0 0 200 100 re f',
@@ -151,6 +155,8 @@ test('options that would write nonsense are refused before any work', async () =
   const pdf = await rgbPdf();
   await assert.rejects(convert(pdf, { underlay: [300, 0, 0] }), /underlay is three percentages/);
   await assert.rejects(convert(pdf, { bleed: -1 }), /bleed is a size in millimetres/);
+  await assert.rejects(convert(pdf, { bleed: -1 }), { code: 'INVALID_OPTION' });
+  await assert.rejects(convert(pdf, { underlay: [300, 0, 0] }), { code: 'INVALID_OPTION' });
 });
 
 test('the result is dressed as PDF/X-4, with the bleed taken off the trim box', async () => {
@@ -236,4 +242,43 @@ test('a luminosity mask turns grey at the same luminosity, with its image, group
   const backdrop = state.lookup(PDFName.of('SMask'), PDFDict).lookup(PDFName.of('BC'), PDFArray);
   assert.deepEqual(backdrop.asArray().map((n) => n.asNumber()), [1]);
   assert.match(pageSource(out), /^\/GS0 gs [\d.]+ [\d.]+ [\d.]+ [\d.]+ k/);
+});
+
+const scratchFolders = async () => (await readdir(tmpdir())).filter((entry) => entry.startsWith('open-press-profile-'));
+
+test('a profile given as bytes prints the same inks as the same profile given as a path, and leaves nothing behind', async (t) => {
+  const { bytes } = await openProfile();
+  const folder = await mkdtemp(join(tmpdir(), 'open-press-test-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, 'press.icc');
+  await writeFile(file, bytes);
+  const before = await scratchFolders();
+
+  const input = await rgbPdf();
+  const fromPath = await convert(input, { profile: file });
+  const fromBytes = await convert(input, { profile: new Uint8Array(bytes) });
+  const fromBuffer = await convert(input, { profile: bytes });
+
+  assert.deepEqual(fromBytes.report, fromPath.report);
+  assert.deepEqual(fromBuffer.report, fromPath.report);
+  // The whole file is not compared: pdf-lib stamps the dates the file was saved, which differ by a second.
+  const [a, b] = [await load(fromBytes.pdf), await load(fromPath.pdf)];
+  assert.deepEqual(sources(a), sources(b));
+  const imagePixels = (doc) => inflateSync(
+    doc.getPages()[0].node.Resources().lookup(PDFName.of('XObject'), PDFDict).lookup(PDFName.of('Im0'), PDFRawStream).contents,
+  );
+  assert.deepEqual(imagePixels(a), imagePixels(b));
+  assert.deepEqual(await scratchFolders(), before);
+});
+
+test('the scratch copy of a profile given as bytes is removed when the conversion throws', async () => {
+  const { bytes } = await openProfile();
+  const before = await scratchFolders();
+  await assert.rejects(convert(Buffer.from('not a pdf'), { profile: bytes }));
+  assert.deepEqual(await scratchFolders(), before);
+});
+
+test('convert refuses a profile that is neither a path nor bytes, in one plain sentence', async () => {
+  await assert.rejects(convert(await rgbPdf(), { profile: 42 }), /path of an ICC profile file, or the profile's bytes/);
+  await assert.rejects(convert(await rgbPdf(), { profile: new Uint8Array(0) }), /The profile given is not a CMYK ICC profile/);
 });

@@ -1,16 +1,28 @@
 {
   "name": "marmalade-open-press",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "mcpName": "io.github.easthillcc/marmalade-open-press",
   "description": "Marmalade Open Press: HTML to print-ready CMYK PDF/X-4 for Node.js, with K-only greys and clean blacks on the black plate. Also PDF/X-1a, PDF/X-3 and CMYK TIFF, a JSON report, and an MCP server and a skill for AI assistants. Made by Marmalade (https://marmalade.family).",
   "type": "module",
   "bin": {
     "open-press": "bin/open-press.js"
   },
-  "exports": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./convert": {
+      "types": "./types/convert.d.ts",
+      "default": "./src/convert.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin",
     "src",
+    "types",
     "presets",
     "skills",
     "NOTICE",
@@ -22,7 +34,9 @@
   "scripts": {
     "test": "node --test",
     "example": "node bin/open-press.js examples/poster.html examples/poster.pdf --bleed 3 --check && node bin/open-press.js examples/back-cover.html examples/back-cover.pdf --check",
-    "example:x1a": "node bin/open-press.js examples/poster.html examples/poster-x1a.pdf --bleed 3 --format x1a --check"
+    "example:x1a": "node bin/open-press.js examples/poster.html examples/poster-x1a.pdf --bleed 3 --format x1a --check",
+    "types": "node -e \"require('node:fs').rmSync('types',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "prepack": "npm run types"
   },
   "keywords": [
     "cmyk",
@@ -77,5 +91,8 @@
   "author": {
     "name": "East Hill",
     "url": "https://marmalade.family"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
   }
 }

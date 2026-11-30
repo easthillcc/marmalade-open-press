@@ -4,11 +4,12 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { cmykTiff, imageToCmyk, measureBlackRamp, openProfile, profileDescription, rgbToCmyk } from '../src/profile.js';
+import { closeProfile, cmykTiff, imageToCmyk, measureBlackRamp, openProfile, profileDescription, rgbToCmyk } from '../src/profile.js';
 
 /** A folder inside test/ that git ignores (*.local.*), removed when the test ends. */
 async function scratchFolder(t) {
@@ -52,6 +53,33 @@ test('openProfile refuses a missing file and a file that is not a CMYK profile',
   await assert.rejects(openProfile(join(folder, 'absent.icc')), /Cannot read the profile/);
   await assert.rejects(openProfile(notAProfile), /not a CMYK ICC profile/);
   await assert.rejects(openProfile(rgbProfile), /not a CMYK ICC profile/);
+  await assert.rejects(openProfile(join(folder, 'absent.icc')), { code: 'INVALID_PROFILE' });
+  await assert.rejects(openProfile(notAProfile), { code: 'INVALID_PROFILE' });
+});
+
+test('openProfile takes the profile as bytes, works from a scratch copy and closeProfile removes it', async () => {
+  const { bytes, description } = await openProfile();
+  const profile = await openProfile(new Uint8Array(bytes));
+  assert.equal(profile.standIn, false);
+  assert.equal(profile.description, description);
+  assert.ok(profile.bytes.equals(bytes));
+  assert.ok((await readdir(profile.scratch)).includes('profile.icc'));
+  const { data } = await imageToCmyk(profile, Buffer.from([200, 100, 50]), { width: 1, height: 1 });
+  assert.equal(data.length, 4);
+  await closeProfile(profile);
+  assert.ok(!(await readdir(tmpdir())).includes(profile.scratch.split('/').pop()));
+  await closeProfile(profile);
+});
+
+test('openProfile refuses bytes that are not a CMYK profile, an empty array, and any other kind of value', async () => {
+  const { bytes } = await openProfile();
+  const asRgb = Buffer.from(bytes);
+  asRgb.write('RGB ', 16, 'latin1');
+  await assert.rejects(openProfile(asRgb), /^OpenPressError: The profile given is not a CMYK ICC profile\.$/);
+  await assert.rejects(openProfile(Buffer.from('not a profile')), /The profile given is not a CMYK ICC profile/);
+  await assert.rejects(openProfile(new Uint8Array(0)), /The profile given is not a CMYK ICC profile/);
+  await assert.rejects(openProfile(42), /path of an ICC profile file, or the profile's bytes/);
+  await assert.rejects(openProfile(null), /path of an ICC profile file, or the profile's bytes/);
 });
 
 test('profileDescription reads both kinds of description tag, or gives null', () => {

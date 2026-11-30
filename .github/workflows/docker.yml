@@ -1,0 +1,82 @@
+# Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
+#
+# Builds the Dockerfile and runs the example poster in it, once as PDF/X-4 and once as PDF/X-1a, so that
+# the image, with its Ghostscript built from source, is known to work. Nothing is pushed and nobody logs in.
+# It runs only when something the image is made of changes.
+
+name: docker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - package-lock.json
+      - src/**
+      - bin/**
+      - presets/** # copied into the image
+      - skills/** # copied into the image
+      - examples/** # the job runs the example poster
+      - .github/workflows/docker.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - package-lock.json
+      - src/**
+      - bin/**
+      - presets/**
+      - skills/**
+      - examples/**
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build the image and run the poster
+    runs-on: ubuntu-latest
+    # Ghostscript is compiled from source: a build with a cold cache takes many minutes.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: open-press:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Prepare a folder to mount
+        run: |
+          mkdir work
+          cp examples/poster.html examples/landscape.jpg work/
+          # The image runs as pwuser, whose uid is not the runner's. Without this the container
+          # could not write its PDF into the mounted folder, so it is made writable by anyone.
+          chmod 777 work
+
+      - name: Run the poster as PDF/X-4
+        run: docker run --rm -v "$PWD/work:/work" open-press:ci poster.html poster-x4.pdf --bleed 3 --check
+
+      - name: Run the poster as PDF/X-1a
+        run: docker run --rm -v "$PWD/work:/work" open-press:ci poster.html poster-x1a.pdf --bleed 3 --format x1a --check
+
+      - name: Check that both files were written
+        run: |
+          test -s work/poster-x4.pdf
+          test -s work/poster-x1a.pdf

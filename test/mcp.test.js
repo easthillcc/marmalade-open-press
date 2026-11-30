@@ -64,8 +64,7 @@ test('tools/list describes the one tool for an assistant', async () => {
   const [tool] = tools;
   assert.equal(tool.name, 'html_to_print_pdf');
   assert.equal(tool.title, 'HTML to print-ready CMYK PDF');
-  assert.ok(tool.description.endsWith('Made by Marmalade (https://marmalade.family).'));
-  assert.equal(tool.description.split('marmalade.family').length, 2);
+  assert.equal(/marmalade/i.test(tool.description), false);
   const schema = tool.inputSchema;
   assert.equal(schema.type, 'object');
   assert.deepEqual(schema.required, ['input', 'output']);
@@ -114,6 +113,7 @@ test('the server speaks newline-delimited JSON-RPC on its standard streams, and 
   const failed = byId.get(5).result;
   assert.equal(failed.isError, true);
   assert.equal(failed.structuredContent.error, 'Cannot read no-such-page.html.');
+  assert.equal(failed.structuredContent.code, 'INPUT_NOT_FOUND');
   assert.deepEqual(byId.get(6).error, { code: -32602, message: 'Unknown tool: make_coffee' });
   assert.deepEqual(byId.get(7).error, { code: -32601, message: 'Method not found: prompts/list' });
 });
@@ -128,5 +128,6 @@ test('without Chromium, the tool answers with one plain line that says how to in
   const { result } = JSON.parse(stdout);
   assert.equal(result.isError, true);
   assert.equal(result.structuredContent.error, CHROMIUM_MISSING);
+  assert.equal(result.structuredContent.code, 'CHROMIUM_MISSING');
   assert.match(CHROMIUM_MISSING, /npx -y -p marmalade-open-press playwright install chromium/);
 });

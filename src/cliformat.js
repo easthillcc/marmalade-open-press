@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { writeFile } from 'node:fs/promises';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { FORMATS, MAX_DPI, MIN_DPI } from './export.js';
 import { GHOSTSCRIPT_MISSING, ghostscriptVersion } from './ghostscript.js';
 import { numberedNames } from './tiff.js';
@@ -26,15 +27,15 @@ export async function readFormat(values, output) {
 
   // x4 is convert's own output, so a resolution has nothing to apply to.
   if (format === 'x4' && dpi !== undefined) {
-    throw new Error('--dpi goes with --format x1a, x3 or tiff.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, '--dpi goes with --format x1a, x3 or tiff.');
   }
   // A TIFF is written under numbered names, so the output must read as a .tif name.
   if (format === 'tiff' && !TIFF_NAME.test(output)) {
-    throw new Error('With --format tiff the output is a .tif name, such as poster.tif.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'With --format tiff the output is a .tif name, such as poster.tif.');
   }
   // Only x4 is built without Ghostscript, so every other format checks for it before rendering.
   if (format !== 'x4' && (await ghostscriptVersion()) === null) {
-    throw new Error(GHOSTSCRIPT_MISSING);
+    throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_MISSING, GHOSTSCRIPT_MISSING);
   }
   return { format, dpi };
 }
@@ -46,11 +47,12 @@ export async function readFormat(values, output) {
  * @param {string} output  The output path given on the command line.
  * @param {Uint8Array[]} files  One PDF, or one TIFF per page.
  * @param {import('./export.js').Format} format
+ * @param {(path: string, data: Uint8Array) => Promise<void>} [write]  What writes one file; writeFile by default.
  * @returns {Promise<string>}  The line for the console, such as 'Wrote poster.pdf.'.
  */
-export async function writeExport(output, files, format) {
+export async function writeExport(output, files, format, write = writeFile) {
   if (format !== 'tiff') {
-    await writeFile(output, files[0]);
+    await write(output, files[0]);
     return `Wrote ${output}.`;
   }
 
@@ -58,7 +60,7 @@ export async function writeExport(output, files, format) {
   // never mixes a bare name with numbered ones.
   const names = numberedNames(output, files.length);
   for (const [index, fileName] of names.entries()) {
-    await writeFile(fileName, files[index]);
+    await write(fileName, files[index]);
   }
   if (names.length === 1) return `Wrote ${names[0]}.`;
   return `Wrote ${names.length} pages, ${names[0]} to ${names[names.length - 1]}.`;
@@ -74,7 +76,7 @@ export async function writeExport(output, files, format) {
  */
 function parseFormat(text) {
   if (!FORMATS.includes(text)) {
-    throw new Error(`--format takes one of ${FORMATS.join(', ')}.`);
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `--format takes one of ${FORMATS.join(', ')}.`);
   }
   return text;
 }
@@ -92,7 +94,7 @@ function parseDpi(text) {
   // Number('') is 0, which is below the range anyway, but an empty value is named apart
   // so that the check reads as what it is.
   if (text.trim() === '' || !Number.isFinite(dpi) || dpi < MIN_DPI || dpi > MAX_DPI) {
-    throw new Error(`--dpi takes a resolution in dots per inch from ${MIN_DPI} to ${MAX_DPI}, such as 300.`);
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `--dpi takes a resolution in dots per inch from ${MIN_DPI} to ${MAX_DPI}, such as 300.`);
   }
   return dpi;
 }

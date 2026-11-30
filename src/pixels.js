@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { PDFNumber } from 'pdf-lib';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { name } from './pdf.js';
 import { hasFonts, pageImages } from './resources.js';
 
@@ -31,7 +32,7 @@ export function comparePages(before, after, { dpi, transparency }) {
   const pagesBefore = before.getPages();
   const pagesAfter = after.getPages();
   if (pagesAfter.length !== pagesBefore.length) {
-    throw new Error(`Ghostscript wrote ${pagesAfter.length} page(s) where ${pagesBefore.length} were expected.`);
+    throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_FAILED, `Ghostscript wrote ${pagesAfter.length} page(s) where ${pagesBefore.length} were expected.`);
   }
 
   return pagesAfter.map((pageAfter, index) => {

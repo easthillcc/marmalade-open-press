@@ -1,0 +1,24 @@
+# Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
+#
+# The image needs only bin, src, presets, skills and the package files. Everything else stays out of the build context.
+
+.git
+.github
+node_modules
+test
+docs
+examples
+scripts
+*.pdf
+*.tif
+*.md
+.DS_Store
+*.local.*
+*.local-*.tif
+*.local-*.pgm
+tmp.local/
+probe.local/
+verify.local/
+out.local/
+Dockerfile
+.dockerignore

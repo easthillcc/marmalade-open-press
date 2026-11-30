@@ -1,0 +1,60 @@
+# Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
+#
+# Runs open-press in a container, so that the output does not depend on the machine it was built on.
+# The base image is Playwright's own, at the same version as package.json pins (1.65.0): it brings
+# Chromium at the build that Playwright version was tested with.
+
+# Ghostscript is built from the source release 10.06.0, the version the tests were written with.
+# Ubuntu 24.04 ships 10.02.1, which stops on the profile options of the x1a, x3 and tiff steps
+# ("rangecheck in .putdeviceprops"). The checksum is the one GitHub lists for the release file.
+FROM mcr.microsoft.com/playwright:v1.65.0-noble AS ghostscript
+ARG GS_VERSION=10.06.0
+ARG GS_TAG=gs10060
+ARG GS_SHA256=5bd6da34794928cc7e616f288e32bd0be7f9a5ca2d3c206a0af2c19a4e3a318f
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential pkg-config curl ca-certificates libfontconfig1-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN curl -fsSL -o gs.tar.gz "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/${GS_TAG}/ghostscript-${GS_VERSION}.tar.gz" \
+ && echo "${GS_SHA256}  gs.tar.gz" | sha256sum -c - \
+ && tar xzf gs.tar.gz --strip-components=1 \
+ && ./configure --prefix=/opt/ghostscript --without-x --disable-cups --disable-gtk --without-tesseract --without-libpaper \
+ && make -j"$(nproc)" \
+ && make install \
+ && rm -rf /opt/ghostscript/share/doc /opt/ghostscript/share/man
+
+FROM mcr.microsoft.com/playwright:v1.65.0-noble
+
+LABEL org.opencontainers.image.title="Marmalade Open Press" \
+      org.opencontainers.image.description="HTML to print-ready CMYK PDF/X, with Chromium and Ghostscript inside." \
+      org.opencontainers.image.source="https://github.com/easthillcc/marmalade-open-press" \
+      org.opencontainers.image.url="https://marmalade.family" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="East Hill"
+
+# Ghostscript is needed only for the formats x1a, x3 and tiff.
+COPY --from=ghostscript /opt/ghostscript /opt/ghostscript
+ENV PATH="/opt/ghostscript/bin:${PATH}"
+
+# Fonts: the base image has many already, but not the common Arial, Times and Courier look-alikes.
+# Liberation (metric-compatible with those three) and DejaVu are small and open.
+# Pages should still bring their own web fonts.
+# libfontconfig1 is the one library Ghostscript needs that the base image may not carry.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-liberation fonts-dejavu-core libfontconfig1 \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/open-press
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY bin ./bin
+COPY src ./src
+COPY presets ./presets
+COPY skills ./skills
+COPY NOTICE LICENSE ./
+RUN ln -s /opt/open-press/bin/open-press.js /usr/local/bin/open-press
+
+USER pwuser
+WORKDIR /work
+ENTRYPOINT ["open-press"]

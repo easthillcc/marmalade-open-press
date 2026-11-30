@@ -4,14 +4,16 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { realpath, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readFormat, writeExport } from './cliformat.js';
 import { convert } from './convert.js';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { exportAs } from './export.js';
 import { exportWarning, formatExportReport } from './exportreport.js';
 import { jsonError, jsonReport } from './jsonreport.js';
+import { writeConfined } from './mcproot.js';
 import { render } from './render.js';
 import { loadColourTable } from './table.js';
 import { numberedNames } from './tiff.js';
@@ -103,7 +105,7 @@ function parseUnderlay(text) {
   const valid = numbers.length === 3
     && parts.every((part) => part.trim() !== '')
     && numbers.every((n) => Number.isFinite(n) && n >= 0 && n <= 100);
-  if (!valid) throw new Error('--underlay takes three percentages, such as 3,2,2.');
+  if (!valid) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, '--underlay takes three percentages, such as 3,2,2.');
   return /** @type {[number, number, number]} */ (numbers);
 }
 
@@ -115,7 +117,7 @@ function parseUnderlay(text) {
 function parseBleed(text) {
   const millimetres = Number(text);
   if (text.trim() === '' || !Number.isFinite(millimetres) || millimetres < 0) {
-    throw new Error('The bleed is a size in millimetres, 0 or more.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The bleed is a size in millimetres, 0 or more.');
   }
   return millimetres;
 }
@@ -201,13 +203,30 @@ function millimetres(value) {
 const ANSI_COLOUR = /\u001b\[[0-9;]*m/g;
 
 /**
+ * @param {unknown} error
+ * @returns {string | undefined}  The code of the tool's own errors; Node's codes, such as ENOENT, are not ours to pass on.
+ */
+function codeOf(error) {
+  return error instanceof OpenPressError ? error.code : undefined;
+}
+
+/**
+ * @param {Error & {code?: string}} error
+ * @param {string} output  The output path as the person gave it.
+ * @returns {boolean}  True when the file could not be written because its folder does not exist.
+ */
+function outputFolderMissing(error, output) {
+  return error.code === 'ENOENT' && !existsSync(dirname(resolve(output)));
+}
+
+/**
  * One plain line for a failed run: no colour codes, no browser call log, and the folder named when it is missing.
  * @param {Error & {code?: string}} error
  * @param {string} output  The output path as the person gave it.
  * @returns {string}
  */
 function plainFailure(error, output) {
-  if (error.code === 'ENOENT' && !existsSync(dirname(resolve(output)))) {
+  if (outputFolderMissing(error, output)) {
     return `Cannot write ${output}: the folder does not exist.`;
   }
   return String(error.message).replace(ANSI_COLOUR, '').split('\n')[0];
@@ -220,21 +239,29 @@ function plainFailure(error, output) {
  * @param {{out: (line: string) => void, err: (line: string) => void}} [io]
  * @param {{render: typeof render}} [steps]  What prints the input to an RGB PDF. Tests give their own, for a PDF
  *   that Chromium does not write.
+ * @param {{confineTo?: string}} [limits]  The MCP server gives the real path of its root folder here. Then no file is
+ *   written through a link, and the files in the JSON are real paths. The command line gives nothing and writes as before.
  * @returns {Promise<number>} The exit code.
  */
-export async function run(argv, io = { out: console.log, err: console.error }, steps = { render }) {
+export async function run(argv, io = { out: console.log, err: console.error }, steps = { render }, limits = {}) {
   // Read from argv itself, so that a failure to parse the options is reported as JSON too.
   const json = argv.includes('--json');
-  const fail = (message, shown = message) => {
+  /**
+   * @param {string} message
+   * @param {string | undefined} code  The code of the failure, when it has one.
+   * @param {string} [shown]  What a person sees, when it is not the message.
+   * @returns {number}
+   */
+  const fail = (message, code, shown = message) => {
     io.err(shown);
-    if (json) io.out(JSON.stringify(jsonError(message), null, 2));
+    if (json) io.out(JSON.stringify(jsonError(message, code), null, 2));
     return 2;
   };
   let parsed;
   try {
     parsed = parseArgs({ args: joinSignedValues(argv), allowPositionals: true, options: OPTIONS });
   } catch (error) {
-    return fail(argumentError(error));
+    return fail(argumentError(error), ERROR_CODES.INVALID_OPTION);
   }
   const { values, positionals } = parsed;
   if (values.version) {
@@ -246,11 +273,12 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
     return 0;
   }
   if (positionals.length !== 2) {
-    return fail('open-press takes an input and an output. See open-press --help.', USAGE);
+    return fail('open-press takes an input and an output. See open-press --help.', ERROR_CODES.INVALID_OPTION, USAGE);
   }
   const [input, output] = positionals;
   // With --json the lines for a person move to the error stream, so that the JSON has the output to itself.
   const say = json ? io.err : io.out;
+  const write = limits.confineTo === undefined ? writeFile : (path, data) => writeConfined(limits.confineTo, path, data);
 
   try {
     const options = await readOptions(values);
@@ -258,8 +286,8 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
     const { pdf, report } = await convert(await steps.render(input, { bleed: options.bleed }), options);
     // A PDF/X-4 is written as convert made it. Any other format goes through exportAs first.
     const exported = format === 'x4' ? null : await exportAs(pdf, format, { dpi });
-    if (exported === null) await writeFile(output, pdf);
-    const wrote = exported === null ? `Wrote ${output}.` : await writeExport(output, exported.files, format);
+    if (exported === null) await write(output, pdf);
+    const wrote = exported === null ? `Wrote ${output}.` : await writeExport(output, exported.files, format, write);
     if (report.standIn) {
       io.err(
         'No profile given, so a stand-in CMYK profile was used. '
@@ -281,11 +309,11 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
     const exitCode = values.check && rgbLeft ? 1 : 0;
     if (json) {
       const names = format === 'tiff' ? numberedNames(output, exported.files.length) : [output];
-      const files = names.map((name) => resolve(name));
+      const files = await Promise.all(names.map((name) => (limits.confineTo === undefined ? resolve(name) : realpath(name))));
       io.out(JSON.stringify(jsonReport({ report, exported: exported?.report ?? null, format, files, exitCode }), null, 2));
     }
     return exitCode;
   } catch (error) {
-    return fail(plainFailure(error, output));
+    return fail(plainFailure(error, output), outputFolderMissing(error, output) ? ERROR_CODES.OUTPUT_NOT_WRITTEN : codeOf(error));
   }
 }

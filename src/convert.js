@@ -6,12 +6,13 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFStream } from 'pdf-lib';
 import { colourRules } from './colour.js';
 import { recolour } from './content.js';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { convertImages } from './images.js';
 import { greyMasks, luminosityMaskForms } from './masks.js';
 import { contentStreams, everyDict, isRgbSpace, name, readStream, rgbSpaceNames, writeStream } from './pdf.js';
 import { POINTS_PER_MM } from './pagesize.js';
 import { asPdf16, dressAsPdfX4 } from './pdfx.js';
-import { measureBlackRamp, openProfile, rgbToCmyk } from './profile.js';
+import { closeProfile, measureBlackRamp, openProfile, rgbToCmyk } from './profile.js';
 import { lowestResolution } from './resolution.js';
 import { convertShadings } from './shadings.js';
 import { checkColourTable } from './table.js';
@@ -21,7 +22,7 @@ export const STAND_IN_DESCRIPTION = 'Stand-in CMYK profile, not for press (Marma
 
 /**
  * @typedef {object} ConvertOptions
- * @property {string} [profile]                             Path of the printer's CMYK ICC profile.
+ * @property {string | Uint8Array} [profile]               The printer's CMYK ICC profile: its path, or its bytes (Buffer or Uint8Array). Default: a stand-in.
  * @property {[number, number, number]} [underlay]          CMY percentages under every grey and black. Default 0, 0, 0.
  * @property {import('./colour.js').ColourEntry[]} [colours] A colour table. Default: none.
  * @property {number} [bleed]                               Millimetres, already part of the page size. Default 0.
@@ -54,14 +55,30 @@ export async function convert(pdfBytes, options = {}) {
   const { underlay = [0, 0, 0], bleed = 0 } = options;
   const isPercent = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
   if (!Array.isArray(underlay) || underlay.length !== 3 || !underlay.every(isPercent)) {
-    throw new Error('The underlay is three percentages from 0 to 100, such as [3, 2, 2].');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The underlay is three percentages from 0 to 100, such as [3, 2, 2].');
   }
   if (typeof bleed !== 'number' || !Number.isFinite(bleed) || bleed < 0) {
-    throw new Error('The bleed is a size in millimetres, 0 or more.');
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The bleed is a size in millimetres, 0 or more.');
   }
   const table = checkColourTable(options.colours ?? []);
 
   const profile = await openProfile(options.profile);
+  // A profile given as bytes lives in a scratch file for the length of the work, and goes even if the work throws.
+  try {
+    return await convertWith(pdfBytes, profile, { underlay, bleed, table });
+  } finally {
+    await closeProfile(profile);
+  }
+}
+
+/**
+ * The steps of convert, once the profile is open.
+ * @param {Uint8Array} pdfBytes
+ * @param {import('./profile.js').Profile} profile
+ * @param {{underlay: [number, number, number], bleed: number, table: import('./colour.js').ColourEntry[]}} settings
+ * @returns {Promise<{pdf: Uint8Array, report: Report}>}
+ */
+async function convertWith(pdfBytes, profile, { underlay, bleed, table }) {
   // The stand-in keeps its own profile bytes; the output intent and the report name it for what it is.
   const intentProfile = profile.standIn ? { ...profile, description: STAND_IN_DESCRIPTION } : profile;
   const ramp = await measureBlackRamp(profile, underlay);

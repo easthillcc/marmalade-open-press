@@ -5,11 +5,20 @@
 
 import { readFile } from 'node:fs/promises';
 import { parseHex } from './colour.js';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 
 /** @typedef {import('./colour.js').ColourEntry} ColourEntry */
 
 // A preset is named by lowercase letters, digits and hyphens only, so a path such as "house.json" never matches.
 const PRESET_NAME = /^[a-z0-9-]+$/;
+
+/**
+ * @param {string} nameOrPath  The value given for a colour table.
+ * @returns {boolean}  True when it names a preset such as "classic" and is not the path of a file.
+ */
+export function isPresetName(nameOrPath) {
+  return PRESET_NAME.test(nameOrPath);
+}
 
 /**
  * @param {unknown} value
@@ -47,10 +56,10 @@ function entryFault(entry) {
  * @returns {ColourEntry[]} The same value. Throws an Error that names the entry at fault.
  */
 export function checkColourTable(value) {
-  if (!Array.isArray(value)) throw new Error('A colour table is a JSON array of entries.');
+  if (!Array.isArray(value)) throw new OpenPressError(ERROR_CODES.INVALID_COLOUR_TABLE, 'A colour table is a JSON array of entries.');
   for (const [index, entry] of value.entries()) {
     const need = entryFault(entry);
-    if (need !== null) throw new Error(`Colour table entry ${index + 1} ${need}.`);
+    if (need !== null) throw new OpenPressError(ERROR_CODES.INVALID_COLOUR_TABLE, `Colour table entry ${index + 1} ${need}.`);
   }
   return value;
 }
@@ -60,14 +69,14 @@ export function checkColourTable(value) {
  * @returns {Promise<ColourEntry[]>}  The checked table.
  */
 export async function loadColourTable(nameOrPath) {
-  const isPreset = PRESET_NAME.test(nameOrPath);
+  const isPreset = isPresetName(nameOrPath);
   const source = isPreset ? new URL(`../presets/${nameOrPath}.json`, import.meta.url) : nameOrPath;
 
   let text;
   try {
     text = await readFile(source, 'utf8');
   } catch {
-    throw new Error(
+    throw new OpenPressError(ERROR_CODES.INVALID_COLOUR_TABLE,
       isPreset
         ? `There is no colour preset called "${nameOrPath}".`
         : `Cannot read the colour table ${nameOrPath}.`,
@@ -78,7 +87,7 @@ export async function loadColourTable(nameOrPath) {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error(`The colour table ${nameOrPath} is not valid JSON.`);
+    throw new OpenPressError(ERROR_CODES.INVALID_COLOUR_TABLE, `The colour table ${nameOrPath} is not valid JSON.`);
   }
   return checkColourTable(parsed);
 }

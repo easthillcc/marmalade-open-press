@@ -122,5 +122,7 @@ test('a failed run is an error with exit code 2', () => {
     ok: false,
     exitCode: 2,
     error: 'Cannot read no-such-page.html.',
+    code: null,
   });
+  assert.equal(jsonError('Cannot read no-such-page.html.', 'INPUT_NOT_FOUND').code, 'INPUT_NOT_FOUND');
 });

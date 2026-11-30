@@ -1,0 +1,36 @@
+# Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
+#
+# Weekly pull requests for npm packages and for the actions the workflows use. Versions are pinned exactly
+# on purpose, so every update is a pull request that someone reads. There is no entry for Docker: the
+# Dockerfile's base image tag must equal the Playwright version in package.json (a test checks it), and
+# a bot that moved one without the other would only fail that test.
+#
+# A Playwright update changes Chromium, so it may change the output. Its pull request is kept apart
+# from the others. Before it is merged, change the tag of both FROM lines in the Dockerfile to match,
+# rebuild the examples with npm run example, and say in CHANGELOG.md that the output moved.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    versioning-strategy: increase
+    groups:
+      playwright:
+        patterns: [playwright]
+      dependencies:
+        dependency-type: production
+        exclude-patterns: [playwright]
+      development:
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]

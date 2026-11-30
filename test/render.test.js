@@ -5,11 +5,13 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { chromium } from 'playwright';
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { ghostscriptCommand } from '../src/ghostscript.js';
 import { inputUrl, render } from '../src/render.js';
@@ -101,6 +103,7 @@ test('a page that names its own size keeps it, whatever the bleed', async () => 
 
 test('render refuses a bleed that is not a size', async () => {
   await assert.rejects(render('<p>Hello</p>', { bleed: -1 }), /The bleed is a size in millimetres, 0 or more\./);
+  await assert.rejects(render('<p>Hello</p>', { bleed: -1 }), { code: 'INVALID_OPTION' });
 });
 
 test('the size in a linked stylesheet is read too, even inside @media print', async (t) => {
@@ -172,4 +175,75 @@ test('render prints a file, with its images and backgrounds', async () => {
 
 test('render refuses a file that is not there', async () => {
   await assert.rejects(render('examples/no-such-page.html'), /Cannot read examples\/no-such-page\.html/);
+  await assert.rejects(render('examples/no-such-page.html'), { code: 'INPUT_NOT_FOUND' });
+});
+
+test('render refuses a timeout that is not a time', async () => {
+  for (const timeout of [-1, NaN, Infinity, '5']) {
+    await assert.rejects(render('<p>Hello</p>', { timeout }), /The timeout is a time in milliseconds, 0 or more/);
+  }
+});
+
+test('render refuses a waitUntil it does not know', async () => {
+  await assert.rejects(render('<p>Hello</p>', { waitUntil: 'soon' }), /The waitUntil option is "load", "domcontentloaded" or "networkidle"\./);
+});
+
+test('render refuses a browser that is not a browser', async () => {
+  await assert.rejects(render('<p>Hello</p>', { browser: {} }), /The browser option is a Playwright browser/);
+});
+
+test('timeout 0 and each waitUntil still print the page', async () => {
+  for (const options of [{ timeout: 0 }, { waitUntil: 'load' }, { waitUntil: 'domcontentloaded' }, { waitUntil: 'networkidle', timeout: 60000 }]) {
+    const page = await firstPage('<p>Hello</p>', options);
+    exact(page.getWidth(), 148 * MM);
+  }
+});
+
+test('a page that does not finish loading in time gives one plain sentence, with the cause kept', async (t) => {
+  // A server that accepts the request and never answers.
+  const server = createServer(() => {});
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  await assert.rejects(render(url, { timeout: 300 }), (error) => {
+    assert.match(error.message, /^The page did not finish loading within 300 ms\.$/);
+    assert.equal(error.cause.name, 'TimeoutError');
+    assert.equal(error.code, 'PAGE_TIMEOUT');
+    return true;
+  });
+});
+
+test('a browser the caller launched stays open, and two renders share it', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const first = await render('<style>@page { size: 100mm 50mm; margin: 0 }</style><p>One</p>', { browser });
+  const second = await render('<p>Two</p>', { browser });
+  assert.ok(browser.isConnected(), 'render closed the browser it was given');
+  assert.equal(browser.contexts().flatMap((context) => context.pages()).length, 0, 'render left a page open');
+  near((await PDFDocument.load(first)).getPages()[0].getWidth(), 100 * MM);
+  exact((await PDFDocument.load(second)).getPages()[0].getWidth(), 148 * MM);
+  await render('<p>Three</p>', { browser });
+  assert.ok(browser.isConnected());
+});
+
+test('a browser the caller launched is left open even when the page does not load', async (t) => {
+  const server = createServer(() => {});
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  await assert.rejects(render(`http://127.0.0.1:${server.address().port}/`, { browser, timeout: 300 }), /did not finish loading/);
+  assert.ok(browser.isConnected());
+  assert.equal(browser.contexts().flatMap((context) => context.pages()).length, 0, 'render left a page open');
+});
+
+test('importing the library does not load Playwright', async (t) => {
+  const folder = await scratchFolder(t);
+  // A resolve hook that says so whenever anything asks for playwright.
+  await writeFile(join(folder, 'hook.mjs'), "export async function resolve(specifier, context, next) { if (/^playwright/.test(specifier)) console.log('PLAYWRIGHT'); return next(specifier, context); }");
+  await writeFile(join(folder, 'register.mjs'), "import { register } from 'node:module'; register('./hook.mjs', import.meta.url);");
+  const index = pathToFileURL(resolve(import.meta.dirname, '../src/index.js')).href;
+  const script = `const lib = await import(${JSON.stringify(index)}); console.log(typeof lib.render, typeof lib.convert);`;
+  const { stdout } = await run(process.execPath, ['--import', join(folder, 'register.mjs'), '--input-type=module', '-e', script]);
+  assert.equal(stdout.trim(), 'function function');
 });

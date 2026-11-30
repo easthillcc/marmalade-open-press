@@ -27,8 +27,9 @@ Without Ghostscript, the tests that need it are skipped, not failed. CI runs the
 ## The house rules
 
 - **A test with every change.** Tests use `node:test` and live in `test/`, mostly one file per module in `src/`. A bug fix comes with a test that failed before the fix.
-- **No new dependency** without a reason given in the pull request. The tool has three, and each one earns its place: Playwright draws, pdf-lib rewrites, sharp converts through the profile. Versions are pinned exactly.
+- **No new dependency** without a reason given in the pull request. The tool has three runtime dependencies, and each one earns its place: Playwright draws, pdf-lib rewrites, sharp converts through the profile. It has one development dependency, TypeScript, which only writes the type declarations at publish time (`npm run types`) and is never loaded at run time. Versions are pinned exactly.
 - **Plain JavaScript with JSDoc types.** ES modules, no build step. Every function says what it takes and what it returns.
+- **No build step.** `src/` is what runs. The only generated files are the `.d.ts` files in `types/`, written from the JSDoc before each publish and never committed.
 - **The inks are the contract.** A change that moves an ink value, a box or a PDF/X key is a change of output. Say so in the pull request, update `CHANGELOG.md`, and rebuild the example PDFs with `npm run example`.
 - **Every file starts with the header**: `Marmalade Open Press, made by Marmalade (https://marmalade.family).`, `Copyright (c) 2026 East Hill. MIT licence.`, and then two SPDX lines, `SPDX-License-Identifier: MIT` and `SPDX-FileCopyrightText: 2026 East Hill`, each as a `//` comment on its own line. Copy the words exactly; do not make variants.
 - **Plain English** in messages, docs and comments. Errors say what went wrong and what to do next, in one sentence, without the raw stack.
@@ -39,6 +40,8 @@ Without Ghostscript, the tests that need it are skipped, not failed. CI runs the
 | Path | What it holds |
 |---|---|
 | `src/render.js` | HTML to RGB PDF, through Chromium. |
+| `src/errors.js` | `OpenPressError` and its codes, `ERROR_CODES`. |
+| `src/mcproot.js` | `OPEN_PRESS_ROOT`: keeps the MCP server's file arguments inside one folder. |
 | `src/pagerule.js`, `src/pagesize.js`, `src/exactboxes.js` | The page size the CSS asks for, read and parsed, and the exact page boxes that Chromium's rounding would otherwise spoil. |
 | `src/masks.js` | Luminosity soft masks, such as shadows, turned to DeviceGray. |
 | `src/convert.js` | RGB PDF to CMYK PDF/X-4: the order of the steps. |
@@ -50,6 +53,8 @@ Without Ghostscript, the tests that need it are skipped, not failed. CI runs the
 | `src/export.js`, `src/flatten.js`, `src/tiff.js` | The other formats, through Ghostscript. |
 | `src/transparency.js`, `src/pixels.js` | Finding transparency, and measuring what flattening did. |
 | `docs/how-it-works.md` | The same, in prose. |
+
+Maintainers: how a release is made is in [docs/releasing.md](docs/releasing.md).
 
 ## Licence
 
