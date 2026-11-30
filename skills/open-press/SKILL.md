@@ -41,7 +41,7 @@ The page size comes from the page's CSS: `@page { size: 154mm 216mm; margin: 0 }
 
 With `--json`, standard output is one JSON object and everything else goes to the error stream.
 
-- Exit code `0`: done. `1`: RGB is left in the file. `2`: the run failed, and `error` says why.
+- Exit code `0`: done. `1`: RGB is left in the file. `2`: the run failed, `error` says why, and `code` names the kind of failure (such as `GHOSTSCRIPT_MISSING`, `CHROMIUM_MISSING` or `INVALID_PROFILE`; `null` when it has none). Act on `code`, not on the words of `error`.
 - `files`: what was written, as full paths.
 - `ok`: `false` when the run failed or `rgbLeft` is not empty.
 - `standIn`: `true` when no printer's profile was given.

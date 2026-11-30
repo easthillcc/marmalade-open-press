@@ -2,7 +2,7 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
-An assistant can run the press for you. There are three ways in, and they give the same file: an MCP server with one tool, a skill that teaches an assistant the command line, and `--json`, which any script can read. This page has the details; the README has the lines to copy.
+An assistant can run the press for you. There are three ways in, and they give the same file: an MCP server with one tool, a skill that teaches an assistant the command line, and `--json`, which any script can read. This page has the details and the lines to add each client.
 
 ## The MCP server
 
@@ -20,6 +20,45 @@ Chromium has to be on the machine, as for the command line. Install it once:
 npx -y -p marmalade-open-press@latest playwright install chromium
 ```
 
+### Add it to your client
+
+Every line names `@latest`, so that `npx` takes the newest version, not one it keeps from an earlier run.
+
+Claude Code:
+
+```sh
+claude mcp add open-press -- npx -y marmalade-open-press@latest mcp
+```
+
+Codex:
+
+```sh
+codex mcp add open-press -- npx -y marmalade-open-press@latest mcp
+```
+
+Claude Desktop, and any other client that reads an `mcpServers` block:
+
+```json
+{
+  "mcpServers": {
+    "open-press": {
+      "command": "npx",
+      "args": ["-y", "marmalade-open-press@latest", "mcp"]
+    }
+  }
+}
+```
+
+If the client says it cannot find `npx`, give its full path (the output of `which npx`) as `command`. For `x1a`, `x3` and `tiff`, add `"env": { "PATH": "..." }` with the folder that holds `gs`.
+
+Gemini CLI reads the same block from `~/.gemini/settings.json`, or from `.gemini/settings.json` in a project.
+
+In Claude Code the server is yours alone, in the project you add it from: `claude mcp add` keeps it in `~/.claude.json`, under that project. With `--scope user` before the name it is there in every project. With `--scope project` it is written to `.mcp.json` in the project, to share with the people who work on it, and Claude Code asks each of them once to approve it.
+
+Codex keeps the server in `~/.codex/config.toml`, for every project, whatever folder you add it from. `codex mcp list` then shows it as `enabled`: it is set up, not yet started.
+
+Then ask for the file in your own words, such as "make a print-ready PDF of flyer.html with 3 mm of bleed and printer.icc".
+
 ### The tool: `html_to_print_pdf`
 
 | Argument | Type | What it is |
@@ -35,7 +74,7 @@ npx -y -p marmalade-open-press@latest playwright install chromium
 
 These are the options of the command line under the same names, and they are checked by the same code.
 
-The result is the JSON report below, twice: as text, and as `structuredContent` for clients that read it. The tool always checks for RGB, so the result is marked `isError` when the run fails or when anything is left in RGB. An error is a result the assistant can read and act on. The server does not stop.
+The result is the JSON report below, twice: as text, and as `structuredContent` for clients that read it. The tool always checks for RGB, so the result is marked `isError` when the run fails or when anything is left in RGB. An error is a result the assistant can read and act on. The server does not stop. A failed result has a `code` as well as an `error`; see below.
 
 ## The JSON report
 
@@ -83,18 +122,74 @@ A run that fails prints a shorter object, with exit code 2:
   "version": "1.1.0",
   "ok": false,
   "exitCode": 2,
-  "error": "Cannot read no-such-page.html."
+  "error": "Cannot read no-such-page.html.",
+  "code": "INPUT_NOT_FOUND"
 }
 ```
+
+`error` is a sentence for a person, and may be reworded. `code` is for a program, and does not change from one version to the next: it is one of the [error codes](library.md#errors), or `null` when the failure has none. The field is always there. The MCP result of a failed call has it too.
 
 `--version` and `--help` print what they always did.
 
 ## The skill
 
-`skills/open-press/SKILL.md` is an Agent Skill: a short manual an assistant reads when the subject comes up. It says when to use the tool, how to run it through `npx`, how to read the report, and how to mend what the report finds. It is in the repository and in the npm package. The README, under "The skill", has the lines that copy it into place without a clone.
+`skills/open-press/SKILL.md` is an Agent Skill: a short manual an assistant reads when the subject comes up. It says when to use the tool, how to run it through `npx`, how to read the report, and how to mend what the report finds. It is in the repository and in the npm package. These lines copy it into place from the npm package, with no clone and nothing installed:
+
+```sh
+cd "$(mktemp -d)"
+tar -xzf "$(npm pack --silent marmalade-open-press@latest)"
+mkdir -p ~/.claude/skills ~/.codex/skills
+cp -R package/skills/open-press ~/.claude/skills/
+cp -R package/skills/open-press ~/.codex/skills/
+```
+
+The first `cp` is for Claude Code and the second for Codex, which reads `~/.agents/skills` as well. Where the package is installed, the folder is at `node_modules/marmalade-open-press/skills/open-press`, and in a clone at `skills/open-press`.
 
 Claude Code reads skills from `~/.claude/skills`, and from `.claude/skills` in a project. Codex reads them from `~/.codex/skills`, and from `~/.agents/skills` as well. Both were checked on Claude Code 2.1 and Codex 0.163.
 
+## A note for your project
+
+For an assistant that reads `AGENTS.md` or `CLAUDE.md`, these lines are enough:
+
+```markdown
+## Print files
+
+To make a file for a commercial printer from HTML, use Marmalade Open Press (https://github.com/easthillcc/marmalade-open-press):
+
+    npx -y marmalade-open-press@latest <page.html|url> <out.pdf> --profile <printer.icc> --bleed 3 --json --check
+
+- Standard output is one JSON object. Exit code 0: done. 1: RGB is left in the file, listed in `rgbLeft`. 2: the run failed, `error` says why and `code` names the kind of failure.
+- Read `warnings` to the person. Without `--profile` the file is a trial made with a stand-in profile, not for press.
+- For PDF/X-1a add `--format x1a`. A page that uses transparency then becomes one picture, text included.
+```
+
 ## What the server may touch
 
-The server does what the command line does, for whoever is asking. It opens the page it is given in Chromium and runs its scripts, it reads the profile and the colour table it is given, and it writes the output where it is told, over a file that is already there. It has no folder it is confined to. Give it to an assistant you would let run the command line, and see [SECURITY.md](../SECURITY.md).
+The server does what the command line does, for whoever is asking. It opens the page it is given in Chromium and runs its scripts, it reads the profile and the colour table it is given, and it writes the output where it is told, over a file that is already there. By default it has no folder it is confined to. Give it to an assistant you would let run the command line, and see [SECURITY.md](../SECURITY.md#the-mcp-server).
+
+## Confine the server to a folder
+
+Set `OPEN_PRESS_ROOT` to a folder, and the files that the tool's arguments name must be inside it. Put it in the `env` of the server's block:
+
+```json
+{
+  "mcpServers": {
+    "open-press": {
+      "command": "npx",
+      "args": ["-y", "marmalade-open-press@latest", "mcp"],
+      "env": { "OPEN_PRESS_ROOT": "/Users/you/print-jobs" }
+    }
+  }
+}
+```
+
+With a root set:
+
+- `output`, `profile`, a `colours` path, and an `input` that is a file path or a `file://` URL must resolve inside the folder. `..` and symbolic links are followed first, so a link that points out of the folder does not get a file out of it. A link that points nowhere is refused.
+- A relative path is read from the folder, not from where the server was started.
+- A preset such as `classic` is always accepted.
+- An `http` or `https` address and HTML markup as `input` are still allowed. The folder confines files, not the network.
+- A path outside the folder gives a failed result with the code `OUTSIDE_ROOT`. A root that is not a folder that exists gives `INVALID_OPTION`.
+- The report shows real paths, with links resolved, in `files`.
+
+This is a guard on the arguments, not a sandbox. The page that is drawn can still load its own `file://` and network resources, and its scripts still run. To confine the page as well, run the server in a container; see [Docker](docker.md).
