@@ -3,15 +3,19 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 East Hill
 
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 
 /**
  * @typedef {object} Profile
  * @property {string} source       What sharp is given: the file's path, or 'cmyk' for the built-in profile.
+ *                                 For a profile given as bytes, the path of a scratch copy that closeProfile removes.
  * @property {Buffer} bytes        The ICC profile itself, embedded in the PDF's output intent.
  * @property {string} description  The profile's own name, or 'Custom'.
  * @property {boolean} standIn     True when no profile was given.
+ * @property {string} [scratch]    The scratch folder that holds the copy of a profile given as bytes.
  */
 
 const HEADER_SIZE = 132;
@@ -20,21 +24,56 @@ const TAG_ENTRY_SIZE = 12;
 const BUILT_IN_CMYK = 'cmyk';
 
 /**
- * Open an ICC profile for CMYK work. Without a path, libvips' built-in CMYK profile stands in.
- * @param {string} [path]
+ * Open an ICC profile for CMYK work. Without one, libvips' built-in CMYK profile stands in.
+ * Given as bytes, the profile is copied to a scratch file, because sharp reads a profile only from a path.
+ * The caller then passes the result to closeProfile, whether its work succeeded or not.
+ * @param {string | Uint8Array} [profile]  The path of an ICC profile file, or the profile's bytes.
  * @returns {Promise<Profile>}
  */
-export async function openProfile(path) {
-  if (path === undefined) {
+export async function openProfile(profile) {
+  if (profile === undefined) {
     const bytes = await builtInProfileBytes();
     return { source: BUILT_IN_CMYK, bytes, description: describe(bytes), standIn: true };
   }
-  const bytes = await readProfileFile(path);
-  if (bytes.length < HEADER_SIZE || bytes.toString('latin1', 36, 40) !== 'acsp'
-    || bytes.toString('latin1', 16, 20) !== 'CMYK') {
-    throw new Error(`${path} is not a CMYK ICC profile.`);
+  if (typeof profile === 'string') {
+    const bytes = await readProfileFile(profile);
+    if (!isCmykProfile(bytes)) throw new Error(`${profile} is not a CMYK ICC profile.`);
+    return { source: profile, bytes, description: describe(bytes), standIn: false };
   }
-  return { source: path, bytes, description: describe(bytes), standIn: false };
+  if (!(profile instanceof Uint8Array)) {
+    throw new Error('The profile is the path of an ICC profile file, or the profile\'s bytes.');
+  }
+  // Copied, so that a caller who changes their array later cannot change the profile mid-conversion.
+  const bytes = Buffer.from(profile);
+  if (!isCmykProfile(bytes)) throw new Error('The profile given is not a CMYK ICC profile.');
+  const scratch = await mkdtemp(join(tmpdir(), 'open-press-profile-'));
+  try {
+    const source = join(scratch, 'profile.icc');
+    await writeFile(source, bytes);
+    return { source, bytes, description: describe(bytes), standIn: false, scratch };
+  } catch {
+    await rm(scratch, { recursive: true, force: true });
+    throw new Error('Cannot keep a copy of the profile to work from.');
+  }
+}
+
+/**
+ * Remove what openProfile made for the length of one conversion: the scratch copy of a profile given as bytes.
+ * Safe to call for any profile, and more than once.
+ * @param {Profile} profile
+ * @returns {Promise<void>}
+ */
+export async function closeProfile(profile) {
+  if (profile.scratch) await rm(profile.scratch, { recursive: true, force: true });
+}
+
+/**
+ * @param {Buffer} bytes
+ * @returns {boolean}  True when the bytes have an ICC header for a CMYK profile.
+ */
+function isCmykProfile(bytes) {
+  return bytes.length >= HEADER_SIZE && bytes.toString('latin1', 36, 40) === 'acsp'
+    && bytes.toString('latin1', 16, 20) === 'CMYK';
 }
 
 /**
