@@ -7,7 +7,6 @@ import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
-import { chromium } from 'playwright';
 import { exactPageBoxes } from './exactboxes.js';
 import { readPageSize } from './pagerule.js';
 import { defaultPageCss, namesPageSize, parsePageSize } from './pagesize.js';
@@ -17,16 +16,37 @@ import { VERSION } from './version.js';
  * @typedef {object} RenderOptions
  * @property {number} [bleed]  Millimetres added on every side of the A5 page that a page without a size of its own is
  *   printed on. Default 0. A page that names its own size keeps it, because its bleed is already part of it.
+ * @property {number} [timeout]  Milliseconds to wait for the page to load. Default 30000, which is Playwright's own
+ *   limit. 0 means no limit.
+ * @property {'load' | 'domcontentloaded' | 'networkidle'} [waitUntil]  When the page counts as loaded. Default
+ *   'networkidle', so images and web fonts have arrived before the page is printed.
+ * @property {import('playwright').Browser} [browser]  A browser the caller already launched. render then opens its own
+ *   page in it and closes only that page, never the browser, so one Chromium can print many PDFs. Playwright is not
+ *   loaded at all when this is given.
  */
+
+/** The moments a page can be called loaded at. @type {readonly string[]} */
+const WAIT_UNTIL = ['load', 'domcontentloaded', 'networkidle'];
 
 /** What is said when Playwright has no Chromium to launch. One line, with the way out. @type {string} */
 export const CHROMIUM_MISSING = 'Chromium is not installed for Playwright. Install it with "npx playwright install chromium" in a project that has this package, or with "npx -y -p marmalade-open-press playwright install chromium" when it runs through npx.';
 
 /**
- * Starts Chromium. Playwright's own message for a missing browser is a box of several lines, so one plain line replaces it.
+ * Starts Chromium. Playwright is loaded only here, so a program that never draws a page (convert alone, for example)
+ * does not pay for it, and does not need it installed. Playwright's own message for a missing browser is a box of
+ * several lines, so one plain line replaces it.
  * @returns {Promise<import('playwright').Browser>}
  */
 async function launchChromium() {
+  let chromium;
+  try {
+    ({ chromium } = await import('playwright'));
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND') {
+      throw new Error('Playwright is needed to draw a page. Install it with "npm install playwright", then "npx playwright install chromium".', { cause: error });
+    }
+    throw error;
+  }
   try {
     return await chromium.launch();
   } catch (error) {
@@ -56,9 +76,18 @@ export function inputUrl(input) {
  * @returns {Promise<Uint8Array>} An RGB PDF.
  */
 export async function render(input, options = {}) {
-  const { bleed = 0 } = options;
+  const { bleed = 0, timeout = 30000, waitUntil = 'networkidle', browser: given } = options;
   if (typeof bleed !== 'number' || !Number.isFinite(bleed) || bleed < 0) {
     throw new Error('The bleed is a size in millimetres, 0 or more.');
+  }
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout < 0) {
+    throw new Error('The timeout is a time in milliseconds, 0 or more, and 0 means no limit.');
+  }
+  if (!WAIT_UNTIL.includes(waitUntil)) {
+    throw new Error('The waitUntil option is "load", "domcontentloaded" or "networkidle".');
+  }
+  if (given !== undefined && typeof given?.newPage !== 'function') {
+    throw new Error('The browser option is a Playwright browser that is already launched.');
   }
   const url = inputUrl(input);
   if (url !== null && url.startsWith('file:')) {
@@ -68,18 +97,28 @@ export async function render(input, options = {}) {
     });
   }
 
-  const browser = await launchChromium();
+  // A browser the caller gave is theirs to close. Only what render opened itself is closed here.
+  const browser = given ?? await launchChromium();
+  let page;
   try {
-    const page = await browser.newPage();
-    // 'networkidle' so images and web fonts have arrived before the page is printed.
-    if (url !== null) {
-      await page.goto(url, { waitUntil: 'networkidle' });
-    } else {
-      await page.setContent(input, { waitUntil: 'networkidle' });
+    page = await browser.newPage();
+    // 'networkidle' by default, so images and web fonts have arrived before the page is printed.
+    try {
+      if (url !== null) {
+        await page.goto(url, { waitUntil, timeout });
+      } else {
+        await page.setContent(input, { waitUntil, timeout });
+      }
+    } catch (error) {
+      if (error?.name === 'TimeoutError') {
+        throw new Error(`The page did not finish loading within ${timeout} ms. Raise the timeout option, or use waitUntil "load".`, { cause: error });
+      }
+      throw error;
     }
     return await withCreator(await printAtSize(page, bleed));
   } finally {
-    await browser.close();
+    if (given === undefined) await browser.close();
+    else await page?.close();
   }
 }
 
