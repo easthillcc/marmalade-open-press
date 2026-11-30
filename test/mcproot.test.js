@@ -59,6 +59,7 @@ test('a root that is missing or is a file is an error that says so', async (t) =
     const result = await call({ input: SMALL, output: join(root, 'a.pdf') });
     assert.equal(result.isError, true);
     assert.equal(result.structuredContent.error, `OPEN_PRESS_ROOT must name a folder that exists (${bad}).`);
+    assert.equal(result.structuredContent.code, 'INVALID_OPTION');
   }
 });
 
@@ -77,7 +78,8 @@ test('output, profile, colours and a file input outside the root are refused bef
     const result = await call(args);
     assert.equal(result.isError, true, name);
     assert.equal(result.structuredContent.error, refused(name, root));
-    assert.deepEqual(Object.keys(result.structuredContent), ['tool', 'version', 'ok', 'exitCode', 'error']);
+    assert.deepEqual(Object.keys(result.structuredContent), ['tool', 'version', 'ok', 'exitCode', 'error', 'code']);
+    assert.equal(result.structuredContent.code, 'OUTSIDE_ROOT', name);
   }
   await assert.rejects(readFile(join(outside, 'a.pdf')), { code: 'ENOENT' });
 });

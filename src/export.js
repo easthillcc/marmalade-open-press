@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { PDFDocument } from 'pdf-lib';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 import { readFacts } from './facts.js';
 import { flatten } from './flatten.js';
 import { GHOSTSCRIPT_MISSING, ghostscriptVersion } from './ghostscript.js';
@@ -49,10 +50,10 @@ export async function exportAs(pdfX4, format = 'x4', options = {}) {
   // The checks come first, so a bad format or resolution is refused before any PDF is read.
   const { dpi = DEFAULT_DPI } = options;
   if (!FORMATS.includes(format)) {
-    throw new Error(`The format is one of ${FORMATS.join(', ')}.`);
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `The format is one of ${FORMATS.join(', ')}.`);
   }
   if (typeof dpi !== 'number' || !Number.isFinite(dpi) || dpi < MIN_DPI || dpi > MAX_DPI) {
-    throw new Error(`The resolution is a number of dots per inch from ${MIN_DPI} to ${MAX_DPI}, such as ${DEFAULT_DPI}.`);
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `The resolution is a number of dots per inch from ${MIN_DPI} to ${MAX_DPI}, such as ${DEFAULT_DPI}.`);
   }
 
   const source = await PDFDocument.load(pdfX4, { updateMetadata: false });
@@ -71,7 +72,7 @@ export async function exportAs(pdfX4, format = 'x4', options = {}) {
   // Read the facts before looking for Ghostscript, so a PDF that convert did not write is refused as such on every machine.
   const facts = readFacts(source);
   const ghostscript = await ghostscriptVersion();
-  if (ghostscript === null) throw new Error(GHOSTSCRIPT_MISSING);
+  if (ghostscript === null) throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_MISSING, GHOSTSCRIPT_MISSING);
   Object.assign(report, { dpi, ghostscript });
 
   if (format === 'tiff') {

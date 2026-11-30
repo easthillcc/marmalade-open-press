@@ -53,6 +53,8 @@ test('openProfile refuses a missing file and a file that is not a CMYK profile',
   await assert.rejects(openProfile(join(folder, 'absent.icc')), /Cannot read the profile/);
   await assert.rejects(openProfile(notAProfile), /not a CMYK ICC profile/);
   await assert.rejects(openProfile(rgbProfile), /not a CMYK ICC profile/);
+  await assert.rejects(openProfile(join(folder, 'absent.icc')), { code: 'INVALID_PROFILE' });
+  await assert.rejects(openProfile(notAProfile), { code: 'INVALID_PROFILE' });
 });
 
 test('openProfile takes the profile as bytes, works from a scratch copy and closeProfile removes it', async () => {
@@ -73,7 +75,7 @@ test('openProfile refuses bytes that are not a CMYK profile, an empty array, and
   const { bytes } = await openProfile();
   const asRgb = Buffer.from(bytes);
   asRgb.write('RGB ', 16, 'latin1');
-  await assert.rejects(openProfile(asRgb), /^Error: The profile given is not a CMYK ICC profile\.$/);
+  await assert.rejects(openProfile(asRgb), /^OpenPressError: The profile given is not a CMYK ICC profile\.$/);
   await assert.rejects(openProfile(Buffer.from('not a profile')), /The profile given is not a CMYK ICC profile/);
   await assert.rejects(openProfile(new Uint8Array(0)), /The profile given is not a CMYK ICC profile/);
   await assert.rejects(openProfile(42), /path of an ICC profile file, or the profile's bytes/);

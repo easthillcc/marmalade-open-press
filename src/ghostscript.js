@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { ERROR_CODES, OpenPressError } from './errors.js';
 
 const execute = promisify(execFile);
 
@@ -42,7 +43,7 @@ export async function ghostscriptVersion() {
     if (isMissing(error, command)) return null;
     // A program that is there but does not answer --version is a broken install or a wrong OPEN_PRESS_GS.
     // The raw error names an internal path and nothing the person can act on, so say what to check.
-    throw new Error(`${command} did not answer --version, so it is not a working Ghostscript. Check OPEN_PRESS_GS or reinstall Ghostscript.`, { cause: error });
+    throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_FAILED, `${command} did not answer --version, so it is not a working Ghostscript. Check OPEN_PRESS_GS or reinstall Ghostscript.`, { cause: error });
   }
 }
 
@@ -81,9 +82,9 @@ async function run(args, folder) {
   try {
     await execute(command, args, { cwd: folder, maxBuffer: MAX_BUFFER });
   } catch (error) {
-    if (isMissing(error, command)) throw new Error(GHOSTSCRIPT_MISSING, { cause: error });
+    if (isMissing(error, command)) throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_MISSING, GHOSTSCRIPT_MISSING, { cause: error });
     const output = `${error.stderr ?? ''}\n${error.stdout ?? ''}`;
-    throw new Error(`Ghostscript could not finish: ${lastLine(output)}`, { cause: error });
+    throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_FAILED, `Ghostscript could not finish: ${lastLine(output)}`, { cause: error });
   }
 }
 

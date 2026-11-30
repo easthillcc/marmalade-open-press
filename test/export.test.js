@@ -76,9 +76,10 @@ test('x4 gives the same bytes back, with a report of the transparency, and needs
 
 test('a format or a resolution that makes no sense is refused before any work', async () => {
   const notAPdf = new Uint8Array([1, 2, 3]);
-  await assert.rejects(exportAs(notAPdf, 'x2'), /^Error: The format is one of x4, x1a, x3, tiff\.$/);
+  await assert.rejects(exportAs(notAPdf, 'x2'), /^OpenPressError: The format is one of x4, x1a, x3, tiff\.$/);
+  await assert.rejects(exportAs(notAPdf, 'x2'), { code: 'INVALID_OPTION' });
   for (const dpi of [0, 71, 2401, Number.NaN, '300']) {
-    await assert.rejects(exportAs(notAPdf, 'tiff', { dpi }), /^Error: The resolution is a number of dots per inch from 72 to 2400, such as 300\.$/);
+    await assert.rejects(exportAs(notAPdf, 'tiff', { dpi }), /^OpenPressError: The resolution is a number of dots per inch from 72 to 2400, such as 300\.$/);
   }
 });
 
@@ -86,6 +87,7 @@ test('a PDF that convert did not write is refused for the other formats', async 
   const plain = await PDFDocument.create();
   plain.addPage([144, 72]);
   await assert.rejects(exportAs(await plain.save(), 'x1a'), /names no output profile/);
+  await assert.rejects(exportAs(await plain.save(), 'x1a'), { code: 'INVALID_PDF' });
 });
 
 test('x1a is a PDF/X-1a in PDF 1.3 that keeps the page without transparency as it was', { skip: !hasGhostscript }, async () => {

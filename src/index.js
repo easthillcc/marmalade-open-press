@@ -17,6 +17,9 @@
  * returned as PDF/X-1a, PDF/X-3 or CMYK TIFF pages. It needs Ghostscript. findTransparency says where a PDF
  * uses transparency, which is what exportAs has to flatten.
  *
+ * Every failure the tool explains itself is an OpenPressError, whose code (one of ERROR_CODES) says what to do
+ * next, so a program need not read the message.
+ *
  * @example
  * import { convert, exportAs, loadColourTable, render } from 'marmalade-open-press';
  * const rgb = await render('page.html');
@@ -26,6 +29,7 @@
  */
 
 export { convert } from './convert.js';
+export { ERROR_CODES, OpenPressError } from './errors.js';
 export { FORMATS, exportAs } from './export.js';
 export { render } from './render.js';
 export { loadColourTable } from './table.js';

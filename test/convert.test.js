@@ -155,6 +155,8 @@ test('options that would write nonsense are refused before any work', async () =
   const pdf = await rgbPdf();
   await assert.rejects(convert(pdf, { underlay: [300, 0, 0] }), /underlay is three percentages/);
   await assert.rejects(convert(pdf, { bleed: -1 }), /bleed is a size in millimetres/);
+  await assert.rejects(convert(pdf, { bleed: -1 }), { code: 'INVALID_OPTION' });
+  await assert.rejects(convert(pdf, { underlay: [300, 0, 0] }), { code: 'INVALID_OPTION' });
 });
 
 test('the result is dressed as PDF/X-4, with the bleed taken off the trim box', async () => {
