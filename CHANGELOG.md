@@ -2,6 +2,35 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
+## 1.2.0
+
+For those who build on it: types, error codes, a room for the assistant, and a kitchen in a box.
+
+Library:
+
+- The package ships TypeScript declarations, so `render`, `convert`, `exportAs`, `loadColourTable` and `findTransparency` have real types. They are written from the JSDoc when the package is published. The code that runs is still the plain JavaScript in `src/`.
+- `import { convert } from 'marmalade-open-press/convert'` is a second way in: the colour step without the render layer.
+- Playwright is loaded only when a page has to be drawn. A program that only calls `convert` no longer loads it.
+- `render` has three new options. `timeout` is the time the page has to load, in milliseconds: `30000` by default, `0` for no limit. `waitUntil` is `'load'`, `'domcontentloaded'` or `'networkidle'`, which is the default, as before. `browser` is a Playwright browser you launched yourself: `render` opens its own page in it and never closes it, so one Chromium can print many PDFs.
+- The `profile` option of `convert` also takes the ICC profile's bytes, a `Buffer` or a `Uint8Array`, for a profile that came over the network. The bytes are kept in a temporary file only while the conversion runs. The inks are the same as for the same profile given as a path.
+- Every failure the tool explains is an `OpenPressError` with a stable `code`, such as `GHOSTSCRIPT_MISSING` or `INVALID_PROFILE`, so a program need not match the message. `OpenPressError` and `ERROR_CODES` are exported. The messages are as they were, but the error's name is now `OpenPressError`, not `Error`, which shows where an error is printed whole.
+- A page that is too slow to load fails with one plain sentence, `The page did not finish loading within 30000 ms.`, and the code `PAGE_TIMEOUT`, in place of Playwright's own lines.
+
+Command line and assistants:
+
+- The `--json` object of a failed run, and the MCP result, gain a `code` field. It is `null` when the failure has no code. No field has changed or gone, and the exit codes are as before.
+- The MCP server can be confined to one folder. Set `OPEN_PRESS_ROOT`, and `html_to_print_pdf` refuses an output, an input file, a profile or a colour table that resolves outside it, through `..` or a symbolic link. Relative paths are then read from that folder, and the report gives real paths. No file the run writes follows a link out of the folder, TIFF pages included. It guards the tool's arguments and is not a sandbox: SECURITY.md says what it does not cover. Without the variable, nothing changes.
+- The description of the MCP tool says what the tool does and nothing more.
+
+Around the code:
+
+- A `Dockerfile`, with Chromium from Playwright's own image and Ghostscript 10.06.0 inside, so that the output does not depend on the machine. You build the image yourself; it is not published. See `docs/docker.md`.
+- The README is shorter. What it held is now in `docs/`: the command line, the library, colour, limits, and a roadmap that says where the project stands and what is not proven yet.
+- Ghostscript 10.02.1, which Ubuntu 24.04 carries, fails on `--format x1a`. 10.06 is the version everything is tested with, and the docs say so.
+- Releases go through one workflow: it checks the tag, runs the tests, publishes to npm with provenance and then to the MCP Registry. Every action is pinned to a commit, and Dependabot proposes updates each week. The tests also run on Windows, as an experiment that cannot fail the build.
+- TypeScript is the one development dependency. It writes the declarations and is never loaded when the tool runs. The three dependencies are as they were.
+- The files it writes are as they were: no ink, box or PDF/X key has moved.
+
 ## 1.1.0
 
 For those who print with an assistant at their elbow.
