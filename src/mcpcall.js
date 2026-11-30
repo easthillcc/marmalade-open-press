@@ -6,6 +6,7 @@
 import { run } from './cli.js';
 import { INVALID_PARAMS, RpcError } from './jsonrpc.js';
 import { jsonError } from './jsonreport.js';
+import { confineArguments } from './mcproot.js';
 import { HTML_TO_PRINT_PDF } from './mcptools.js';
 
 /** The names of the arguments, in the order of the schema. @type {string[]} */
@@ -66,7 +67,9 @@ export async function callTool(params) {
   if (name !== HTML_TO_PRINT_PDF.name) throw new RpcError(INVALID_PARAMS, `Unknown tool: ${String(name)}`);
   let argv;
   try {
-    argv = toArgv(params.arguments ?? {});
+    const args = params.arguments ?? {};
+    toArgv(args); // the types first, so that a wrong argument is named as before
+    argv = toArgv(await confineArguments(args));
   } catch (error) {
     return toolResult(jsonError(error.message));
   }

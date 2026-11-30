@@ -12,6 +12,14 @@ import { parseHex } from './colour.js';
 const PRESET_NAME = /^[a-z0-9-]+$/;
 
 /**
+ * @param {string} nameOrPath  The value given for a colour table.
+ * @returns {boolean}  True when it names a preset such as "classic" and is not the path of a file.
+ */
+export function isPresetName(nameOrPath) {
+  return PRESET_NAME.test(nameOrPath);
+}
+
+/**
  * @param {unknown} value
  * @returns {boolean}  A non-null object, so a JSON null is refused like any other non-object.
  */
@@ -60,7 +68,7 @@ export function checkColourTable(value) {
  * @returns {Promise<ColourEntry[]>}  The checked table.
  */
 export async function loadColourTable(nameOrPath) {
-  const isPreset = PRESET_NAME.test(nameOrPath);
+  const isPreset = isPresetName(nameOrPath);
   const source = isPreset ? new URL(`../presets/${nameOrPath}.json`, import.meta.url) : nameOrPath;
 
   let text;
