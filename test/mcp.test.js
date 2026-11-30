@@ -64,8 +64,7 @@ test('tools/list describes the one tool for an assistant', async () => {
   const [tool] = tools;
   assert.equal(tool.name, 'html_to_print_pdf');
   assert.equal(tool.title, 'HTML to print-ready CMYK PDF');
-  assert.ok(tool.description.endsWith('Made by Marmalade (https://marmalade.family).'));
-  assert.equal(tool.description.split('marmalade.family').length, 2);
+  assert.equal(/marmalade/i.test(tool.description), false);
   const schema = tool.inputSchema;
   assert.equal(schema.type, 'object');
   assert.deepEqual(schema.required, ['input', 'output']);

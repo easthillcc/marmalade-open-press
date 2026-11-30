@@ -19,22 +19,21 @@ export const HTML_TO_PRINT_PDF = {
     'The result is a JSON report: the files written, the trim size and the bleed in millimetres, the heaviest total ink, the lowest image resolution, warnings, and rgbLeft, the list of what is still RGB.',
     'It is an error result when the run fails or when anything is left in RGB.',
     'Read the warnings to the person: a stand-in profile is not for press, and an image below 300 ppi may print soft.',
-    'Made by Marmalade (https://marmalade.family).',
   ].join(' '),
   inputSchema: {
     type: 'object',
     properties: {
       input: {
         type: 'string',
-        description: 'The page to print: the path of an HTML file, an http or https URL, or HTML markup (a string that starts with "<"). Markup has no folder of its own, so its images and stylesheets need absolute URLs or data: URIs; for local assets, write the HTML to a file and give its path.',
+        description: 'The page to print: the path of an HTML file, an http or https URL, or HTML markup (a string that starts with "<"). Markup has no folder of its own, so its images and stylesheets need absolute URLs or data: URIs; for local assets, write the HTML to a file and give its path. A file path must be inside the server\'s folder when it has one; a URL or markup is not checked against it.',
       },
       output: {
         type: 'string',
-        description: 'Where to write the file: an absolute path. A relative one is read from the folder the client starts the server in, which may be / where nothing can be written, so give absolute paths for output, input, profile and colours. A .pdf name, or a .tif name with the format tiff, whose pages are then written as name-1.tif, name-2.tif and so on. A file already there is replaced.',
+        description: 'Where to write the file: an absolute path. A relative one is read from the folder the client starts the server in, which may be / where nothing can be written, so give absolute paths for output, input, profile and colours. A .pdf name, or a .tif name with the format tiff, whose pages are then written as name-1.tif, name-2.tif and so on. A file already there is replaced. When the server is confined to a folder, the path must be inside it, and a relative path is read from that folder.',
       },
       profile: {
         type: 'string',
-        description: 'The path of the printer\'s CMYK ICC profile, a .icc file. An absolute path. Ask the printer which one. Without it a stand-in profile is used, the report says standIn: true, and the file is a trial, not for press.',
+        description: 'The path of the printer\'s CMYK ICC profile, a .icc file. An absolute path, inside the server\'s folder when it has one. Ask the printer which one. Without it a stand-in profile is used, the report says standIn: true, and the file is a trial, not for press.',
       },
       underlay: {
         type: 'array',
@@ -45,7 +44,7 @@ export const HTML_TO_PRINT_PDF = {
       },
       colours: {
         type: 'string',
-        description: 'A colour table that gives chosen colours exact inks: the preset name "classic", or the path of a JSON file of entries such as {"name": "Brand orange", "hex": "#F07D00", "cmyk": [0, 60, 100, 0]}. An absolute path.',
+        description: 'A colour table that gives chosen colours exact inks: the preset name "classic", or the path of a JSON file of entries such as {"name": "Brand orange", "hex": "#F07D00", "cmyk": [0, 60, 100, 0]}. An absolute path, inside the server\'s folder when it has one.',
       },
       bleed: {
         type: 'number',
