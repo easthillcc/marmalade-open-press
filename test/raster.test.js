@@ -14,7 +14,7 @@ import { PDFContext, PDFRawStream } from 'pdf-lib';
 import sharp from 'sharp';
 import { BLEND_MODES, blendCmyk } from '../src/raster/blend.js';
 import { RasterError } from '../src/raster/error.js';
-import { fillPolygons, fillPolygonsFine, flatten, snapStrokeBody, strokePolygons, touchSpan } from '../src/raster/geom.js';
+import { coverPolygons, coverSpan, fillPolygons, fillPolygonsFine, flatten, snapStrokeBody, strokePolygons, touchSpan } from '../src/raster/geom.js';
 import { decodeJpeg } from '../src/raster/jpeg.js';
 import { parseContent } from '../src/raster/lexer.js';
 import { makeFunction } from '../src/raster/pdffn.js';
@@ -74,6 +74,40 @@ test('a shape paints a pixel in full when one of the 16 sample lines of its row 
   assert.deepEqual(painted(fillPolygons([rectangle(2.5, 5.97, 8.5, 7.03)], false, BOUNDS, 'touch')), block(2, 6, 9, 7));
   // To 7.04 the first sample line of row 7 is inside.
   assert.deepEqual(painted(fillPolygons([rectangle(2.5, 5.97, 8.5, 7.04)], false, BOUNDS, 'touch')), block(2, 6, 9, 8));
+});
+
+test('a span paints every pixel that holds any part of it, with its ends taken to 1/256 of a pixel', () => {
+  // 10.99 is far inside pixel 10, and 12.01 is just inside pixel 12: both are painted, as Ghostscript does.
+  assert.deepEqual(coverSpan(10.99, 12.01), [10, 13]);
+  assert.deepEqual(coverSpan(10, 12), [10, 12]);
+  // Less than half of 1/256 past a pixel line is on the line; half of it is past.
+  assert.deepEqual(coverSpan(10, 12 + 0.4 / 256), [10, 12]);
+  assert.deepEqual(coverSpan(10, 12 + 0.5 / 256), [10, 13]);
+  assert.deepEqual(coverSpan(10 - 0.4 / 256, 12), [10, 12]);
+  assert.deepEqual(coverSpan(10 - 1 / 256, 12), [9, 12]);
+  // A span with no width paints the pixel it starts in.
+  assert.deepEqual(coverSpan(10.5, 10.5), [10, 11]);
+  assert.deepEqual(coverSpan(11, 11), [11, 12]);
+});
+
+test('a shape paints every pixel it overlaps: a thin end of a triangle and a sliver of a row are not lost', () => {
+  // The rectangle goes from 5.99 to 7.01: three rows.
+  assert.deepEqual(painted(coverPolygons([rectangle(2.5, 5.99, 8.5, 7.01)], false, BOUNDS)), block(2, 5, 9, 8));
+  // The tip of a triangle that reaches 0.01 into row 7 paints a pixel there, though no sample line of that row is inside.
+  const tip = coverPolygons([polygon(2, 4, 6, 4, 4, 7.01)], false, BOUNDS);
+  assert.deepEqual(painted(tip).filter((pixel) => pixel.endsWith(',7')), ['3,7', '4,7']);
+  // Whole pixels are those pixels.
+  assert.deepEqual(painted(coverPolygons([rectangle(2, 5, 9, 7)], false, BOUNDS)), block(2, 5, 9, 7));
+});
+
+test('two triangles that share a slanted edge, and a shape that crosses itself, paint by the same rule', () => {
+  const lower = coverPolygons([polygon(0, 0, 8, 8, 0, 8)], false, BOUNDS);
+  const upper = coverPolygons([polygon(0, 0, 8, 0, 8, 8)], false, BOUNDS);
+  for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) assert.ok(at(lower, x, y) || at(upper, x, y), `${x},${y}`);
+  // A bow tie: the winding is 1 on one side of the crossing and -1 on the other, and both are inside for the nonzero rule.
+  // Above and below the crossing the middle is outside, and the row of the crossing is all painted.
+  const bowTie = coverPolygons([polygon(0, 0, 8, 8, 8, 0, 0, 8)], false, BOUNDS);
+  assert.deepEqual([at(bowTie, 1, 4), at(bowTie, 6, 4), at(bowTie, 4, 1), at(bowTie, 4, 3)], [255, 255, 0, 255]);
 });
 
 test('a shape on whole pixels paints those pixels and no row or column more, also when rounding left it a hair off', () => {

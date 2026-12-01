@@ -17,7 +17,7 @@ import { resolveColourSpace } from './colour.js';
 import { RasterError } from './error.js';
 import { TrueType, pathOfContours } from './font.js';
 import { Hinter, HintingUnsupported } from './hinting.js';
-import { apply, asRectangle, fillPolygons, fillPolygonsFine, flatten, invert, multiply, snapToPixels, strokePolygons, touchSpan } from './geom.js';
+import { apply, asRectangle, coverPolygons, coverSpan, fillPolygons, fillPolygonsFine, flatten, invert, multiply, snapToFixed, snapToPixels, strokePolygons, touchSpan } from './geom.js';
 import { GlyphCells, boxSize, glyphGrid, insideFontBox, snapGlyphOrigin } from './glyph.js';
 import { decodeImage, inlineImageStream } from './image.js';
 import { parseContent } from './lexer.js';
@@ -406,13 +406,15 @@ export class Renderer {
    * @returns {boolean} False when the polygons are not such a rectangle; nothing is clipped then.
    */
   clipToRectangle(polygons) {
-    const rectangle = asRectangle(polygons);
+    const rectangle = asRectangle(snapToFixed(polygons));
     if (!rectangle) return false;
     const box = this.clipBox();
-    const x0 = Math.max(box.x0, Math.floor(rectangle.x0));
-    const x1 = Math.min(box.x1, Math.ceil(rectangle.x1));
-    const y0 = Math.max(box.y0, Math.floor(rectangle.y0));
-    const y1 = Math.min(box.y1, Math.ceil(rectangle.y1));
+    const [left, right] = coverSpan(rectangle.x0, rectangle.x1);
+    const [top, bottom] = coverSpan(rectangle.y0, rectangle.y1);
+    const x0 = Math.max(box.x0, left);
+    const x1 = Math.min(box.x1, right);
+    const y0 = Math.max(box.y0, top);
+    const y1 = Math.min(box.y1, bottom);
     this.intersectClip(x1 > x0 && y1 > y0 ? { x0, y0, width: x1 - x0, height: y1 - y0, data: null } : null);
     return true;
   }
@@ -486,7 +488,7 @@ export class Renderer {
       return;
     }
     // The shapes of a Type 3 glyph are text and are smoothed. Every other shape is not.
-    this.paintPolygons(polygons, evenOdd, this.state.fill, this.inType3Glyph ? 'fine' : 'touch');
+    this.paintPolygons(polygons, evenOdd, this.state.fill, this.inType3Glyph ? 'fine' : 'cover');
   }
 
   /** Strokes the current path. */
@@ -505,7 +507,7 @@ export class Renderer {
   clipToPath(evenOdd) {
     const polygons = flatten(this.path, this.state.matrix);
     if (this.clipToRectangle(polygons)) return;
-    this.intersectClip(polygons.length ? fillPolygons(polygons, evenOdd, this.clipBox(), 'touch') : null);
+    this.intersectClip(polygons.length ? coverPolygons(polygons, evenOdd, this.clipBox()) : null);
   }
 
   /**
@@ -523,23 +525,26 @@ export class Renderer {
    * @param {Polygon[]} polygons  In device pixels.
    * @param {boolean} evenOdd
    * @param {Paint} paint
-   * @param {'touch' | 'coverage' | 'fine'} mode  How the edge is drawn: see fillPolygons, and fillPolygonsFine for 'fine'.
+   * @param {'cover' | 'touch' | 'coverage' | 'fine'} mode  How the edge is drawn: 'cover' is coverPolygons; see also fillPolygons, and fillPolygonsFine for 'fine'.
    * @param {number} [alpha]  The constant alpha; that of fills unless given.
    */
   paintPolygons(polygons, evenOdd, paint, mode, alpha = this.state.fillAlpha) {
     if (!polygons.length) return;
     let mask;
-    const rectangle = mode === 'touch' ? asRectangle(snapToPixels(polygons)) : null;
+    const spanOf = mode === 'cover' ? coverSpan : touchSpan;
+    const rectangle = mode === 'cover' ? asRectangle(snapToFixed(polygons)) : mode === 'touch' ? asRectangle(snapToPixels(polygons)) : null;
     if (rectangle) {
       // A rectangle needs no scanline: the pixels it touches are a rectangle too.
       const box = this.clipBox();
-      const [left, right] = touchSpan(rectangle.x0, rectangle.x1);
-      const [top, bottom] = touchSpan(rectangle.y0, rectangle.y1);
+      const [left, right] = spanOf(rectangle.x0, rectangle.x1);
+      const [top, bottom] = spanOf(rectangle.y0, rectangle.y1);
       const x0 = Math.max(box.x0, left);
       const x1 = Math.min(box.x1, right);
       const y0 = Math.max(box.y0, top);
       const y1 = Math.min(box.y1, bottom);
       mask = x1 > x0 && y1 > y0 ? { x0, y0, width: x1 - x0, height: y1 - y0, data: null } : null;
+    } else if (mode === 'cover') {
+      mask = coverPolygons(polygons, evenOdd, this.clipBox());
     } else if (mode === 'fine') {
       mask = fillPolygonsFine(polygons, evenOdd, this.clipBox());
     } else {
@@ -878,7 +883,7 @@ export class Renderer {
     this.state.matrix = multiply(formMatrix, this.state.matrix);
     if (bbox) {
       const polygons = flatten(boxPath(bbox), this.state.matrix);
-      if (!this.clipToRectangle(polygons)) this.intersectClip(fillPolygons(polygons, false, this.clipBox(), 'touch'));
+      if (!this.clipToRectangle(polygons)) this.intersectClip(coverPolygons(polygons, false, this.clipBox()));
     }
     this.run(this.operationsOf(form), dict.lookup(name('Resources')) ?? this.resources, this.state.matrix);
   }

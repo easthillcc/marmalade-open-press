@@ -234,6 +234,129 @@ export function snapToPixels(polygons) {
   return polygons;
 }
 
+/** Ghostscript keeps a coordinate in steps of 1/256 of a pixel: an edge 0.5/256 past a pixel line is on the line. */
+const FIXED = 256;
+
+/** Float noise, in pixels, that is not an overlap: a slanted edge computed to 1e-13 off a pixel line. */
+const OVERLAP_NOISE = 1e-7;
+
+/**
+ * Moves every coordinate to the nearest 1/256 of a pixel, halves upwards, in place. This is the grid Ghostscript
+ * draws on, and it also puts 499.99999 on 500.
+ * @param {Polygon[]} polygons
+ * @returns {Polygon[]} The same polygons.
+ */
+export function snapToFixed(polygons) {
+  for (const { points } of polygons) {
+    for (let i = 0; i < points.length; i += 1) points[i] = Math.floor(points[i] * FIXED + 0.5) / FIXED;
+  }
+  return polygons;
+}
+
+/**
+ * The pixels a span overlaps, as Ghostscript fills a rectangle: every pixel that holds any part of it. A span with no
+ * width still paints the pixel it starts in. The ends are taken to 1/256 first, as snapToFixed does.
+ * @param {number} start
+ * @param {number} end
+ * @returns {[number, number]} The first pixel painted, and the one after the last.
+ */
+export function coverSpan(start, end) {
+  const first = Math.floor(Math.floor(start * FIXED + 0.5) / FIXED + OVERLAP_NOISE);
+  return [first, Math.max(first + 1, Math.ceil(Math.floor(end * FIXED + 0.5) / FIXED - OVERLAP_NOISE))];
+}
+
+/**
+ * Fills polygons so that every pixel that any part of the shape overlaps is painted: no smoothing, and no thin
+ * shape lost. Ghostscript does this for fills and clips; a triangle's pixels differ from this rule in 2 of 16 000.
+ * Each row of pixels is cut into strips at every height where an edge starts or ends; in a strip the shape is a few
+ * trapezoids, and a trapezoid overlaps the pixels from its leftmost point to its rightmost.
+ * @param {Polygon[]} polygons  In device pixels. Their points are moved to 1/256 of a pixel.
+ * @param {boolean} evenOdd  The even-odd rule; otherwise the nonzero winding rule.
+ * @param {{x0: number, y0: number, x1: number, y1: number}} bounds  Nothing is painted outside.
+ * @returns {Mask | null} null when nothing can be painted.
+ */
+export function coverPolygons(polygons, evenOdd, bounds) {
+  snapToFixed(polygons);
+  const box = boxOf(polygons);
+  if (!(box.x1 >= box.x0)) return null;
+  const left = Math.max(bounds.x0, Math.floor(box.x0));
+  const top = Math.max(bounds.y0, Math.floor(box.y0));
+  const right = Math.min(bounds.x1, Math.ceil(box.x1));
+  const bottom = Math.min(bounds.y1, Math.ceil(box.y1));
+  if (right <= left || bottom <= top) return null;
+  const width = right - left;
+  const data = new Uint8Array(width * (bottom - top));
+  const edges = buildEdges(polygons);
+  const active = new Int32Array(edges.count);
+  const order = new Int32Array(edges.count);
+  const crossings = new Float64Array(edges.count);
+  const heights = new Float64Array(2 * edges.count + 2);
+  let activeCount = 0;
+  let nextEdge = 0;
+  const xAt = (edge, y) => edges.topX[edge] + (y - edges.topY[edge]) * edges.slope[edge];
+  for (let rowY = top; rowY < bottom; rowY += 1) {
+    while (nextEdge < edges.count && edges.topY[edges.order[nextEdge]] < rowY + 1) {
+      active[activeCount] = edges.order[nextEdge];
+      activeCount += 1;
+      nextEdge += 1;
+    }
+    let kept = 0;
+    for (let i = 0; i < activeCount; i += 1) {
+      if (edges.bottomY[active[i]] > rowY) {
+        active[kept] = active[i];
+        kept += 1;
+      }
+    }
+    activeCount = kept;
+    if (activeCount < 2) continue;
+    // The heights in this row where the set of edges changes.
+    let heightCount = 0;
+    heights[heightCount++] = rowY;
+    heights[heightCount++] = rowY + 1;
+    for (let i = 0; i < activeCount; i += 1) {
+      const edge = active[i];
+      if (edges.topY[edge] > rowY) heights[heightCount++] = edges.topY[edge];
+      if (edges.bottomY[edge] < rowY + 1) heights[heightCount++] = edges.bottomY[edge];
+    }
+    const sorted = heights.subarray(0, heightCount).sort();
+    const row = (rowY - top) * width;
+    for (let h = 0; h + 1 < heightCount; h += 1) {
+      const above = sorted[h];
+      const below = sorted[h + 1];
+      if (below <= above) continue;
+      const middle = (above + below) / 2;
+      // The edges across the whole strip, in the order a line through its middle meets them.
+      let across = 0;
+      for (let i = 0; i < activeCount; i += 1) {
+        const edge = active[i];
+        if (edges.topY[edge] > above || edges.bottomY[edge] < below) continue;
+        const x = xAt(edge, middle);
+        let slot = across - 1;
+        while (slot >= 0 && crossings[slot] > x) {
+          crossings[slot + 1] = crossings[slot];
+          order[slot + 1] = order[slot];
+          slot -= 1;
+        }
+        crossings[slot + 1] = x;
+        order[slot + 1] = edge;
+        across += 1;
+      }
+      let winding = 0;
+      for (let i = 0; i < across - 1; i += 1) {
+        winding += edges.direction[order[i]];
+        if (!(evenOdd ? i % 2 === 0 : winding !== 0)) continue;
+        const inner = order[i];
+        const outer = order[i + 1];
+        const [first, after] = coverSpan(Math.min(xAt(inner, above), xAt(inner, below)), Math.max(xAt(outer, above), xAt(outer, below)));
+        const from = Math.max(0, first - left);
+        const to = Math.min(width, after - left);
+        for (let x = from; x < to; x += 1) data[row + x] = 255;
+      }
+    }
+  }
+  return { x0: left, y0: top, width, height: bottom - top, data };
+}
+
 /**
  * Fills polygons by scanline, on 16 sample lines per row of pixels.
  * 'touch' paints a pixel in full when a sample point of one of its sample lines is inside the shape: no smoothing, so

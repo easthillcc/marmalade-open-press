@@ -256,3 +256,16 @@ test('an image whose filter or colour the engine does not read is refused by nam
   await assert.rejects(draw(withImage({ ColorSpace: 'DeviceRGB' })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: RGB colour / });
   await assert.rejects(draw(withImage({ BitsPerComponent: 16, SMaskInData: 1 })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: SMaskInData is not supported/ });
 });
+
+test('a fill paints every pixel it overlaps, also a hair of one, as Ghostscript does', async () => {
+  // x from 10.99 to 15.99 and y from 41.99 to 52.01 on the page: columns 10 to 15, rows 41 to 52.
+  const page = await drawOne('0 0 0 1 k 10.99 19.99 5 10.02 re f');
+  const inked = (x, y) => page.inksAt(x, y)[3] === 255;
+  assert.deepEqual([inked(10, 41), inked(15, 52), inked(15, 53)], [true, true, false]);
+  assert.deepEqual([inked(9, 45), inked(16, 45), inked(10, 40), inked(10, 53)], [false, false, false, false]);
+  // The same shape as a path, and as a clip, gives the same pixels.
+  const path = await drawOne('0 0 0 1 k 10.99 19.99 m 15.99 19.99 l 15.99 30.01 l 10.99 30.01 l f');
+  const clipped = await drawOne('0 0 0 1 k q 10.99 19.99 5 10.02 re W n 0 0 144 72 re f Q');
+  assert.deepEqual([...path.data], [...page.data]);
+  assert.deepEqual([...clipped.data], [...page.data]);
+});
