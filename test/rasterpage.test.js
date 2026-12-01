@@ -288,6 +288,17 @@ test('a fill paints every pixel it overlaps, also a hair of one, as Ghostscript 
   assert.deepEqual([...clipped.data], [...page.data]);
 });
 
+test('a filled circle has the pixels Ghostscript paints for it: curves are cut as it cuts them', async () => {
+  const k = 0.5522847498307936;
+  const circle = (cx, cy, r) => `${cx + r} ${cy} m ${cx + r} ${cy + k * r} ${cx + k * r} ${cy + r} ${cx} ${cy + r} c ${cx - k * r} ${cy + r} ${cx - r} ${cy + k * r} ${cx - r} ${cy} c ${cx - r} ${cy - k * r} ${cx - k * r} ${cy - r} ${cx} ${cy - r} c ${cx + k * r} ${cy - r} ${cx + r} ${cy - k * r} ${cx + r} ${cy} c f`;
+  const inked = (page) => page.data.reduce((count, value, i) => count + (i % 4 === 3 && value === 255 ? 1 : 0), 0);
+  // Counted from what Ghostscript draws at 72 dpi (the page is 72 high, so y 10 here is y 62 on the page).
+  assert.equal(inked(await drawOne(`0 0 0 1 k ${circle(10, 62, 10)}`)), 344);
+  assert.equal(inked(await drawOne(`0 0 0 1 k ${circle(30.3, 72 - 30.7, 25)}`)), 2056);
+  // The same shape as a clip.
+  assert.equal(inked(await drawOne(`0 0 0 1 k q ${circle(30.3, 72 - 30.7, 25).slice(0, -2)} W n 0 0 144 72 re f Q`)), 2056);
+});
+
 test('after something was painted under a soft mask and then text that is not opaque was shown, an image paints every pixel it touches', async () => {
   const pages = (doc) => {
     const group = form(doc, '1 g 0 0 144 72 re f', { Group: { S: 'Transparency', I: true, CS: 'DeviceGray' } });

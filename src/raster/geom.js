@@ -75,13 +75,59 @@ export function invert(matrix) {
 export const apply = (matrix, x, y) => [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
 
 /**
- * Takes a path through a matrix and makes its curves into straight pieces. A curve gets more pieces the longer
- * it is on the device, from 2 to 64.
+ * The flatness Ghostscript starts with: a curve is cut into equal steps of the parameter until no step leaves the
+ * curve by more than this many device pixels, counting the distance along x and along y together.
+ */
+const FLATNESS = 1;
+
+/** The most pieces one curve gets, however long it is. */
+const MOST_PIECES = 1024;
+
+/**
+ * How far along the first and the last control leg the curve's polygon turns: 3/4 of a step, and never more than a quarter of the leg.
+ */
+const END_LEG = 0.75;
+const MOST_END_LEG = 0.25;
+
+/**
+ * The points that make one curve straight pieces, as Ghostscript does for a fill or a clip, read from its pixels: the
+ * curve is cut into 2^k equal steps of the parameter, k the least number for which the largest second difference of the
+ * control points, along x plus along y, times 3/4, over the square of the steps is at most the flatness. The polygon
+ * does not start along the chord to the first point of the curve: it leaves the start along the first control leg and
+ * arrives along the last one, a quarter of a step in, as far as 1/4 of the leg.
+ * @param {number[]} out  The points of the polygon so far; this curve's points are added.
+ * @param {number} x0  The start, then the two control points and the end, in device pixels.
+ */
+function addExactCurve(out, x0, y0, x1, y1, x2, y2, x3, y3) {
+  const ax = x0 - 2 * x1 + x2;
+  const ay = y0 - 2 * y1 + y2;
+  const bx = x1 - 2 * x2 + x3;
+  const by = y1 - 2 * y2 + y3;
+  const second = Math.max(Math.abs(ax), Math.abs(bx)) + Math.max(Math.abs(ay), Math.abs(by));
+  let pieces = 1;
+  while (pieces < MOST_PIECES && 0.75 * second > FLATNESS * pieces * pieces) pieces *= 2;
+  const leg = Math.min(MOST_END_LEG, END_LEG / pieces);
+  out.push(x0 + leg * (x1 - x0), y0 + leg * (y1 - y0));
+  for (let i = 1; i < pieces; i += 1) {
+    const t = i / pieces;
+    const u = 1 - t;
+    out.push(
+      u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+      u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+    );
+  }
+  out.push(x3 - leg * (x3 - x2), y3 - leg * (y3 - y2), x3, y3);
+}
+
+/**
+ * Takes a path through a matrix and makes its curves into straight pieces.
  * @param {PathSegment[]} path
  * @param {Matrix} matrix
+ * @param {boolean} [exact]  Cut the curves as Ghostscript cuts those of a fill or a clip (addExactCurve). Otherwise a curve
+ *   gets more pieces the longer it is on the device, from 2 to 64: that is for glyphs, which are not drawn by this rule.
  * @returns {Polygon[]}
  */
-export function flatten(path, matrix) {
+export function flatten(path, matrix, exact = false) {
   const polygons = [];
   let current = null;
   let currentX = 0;
@@ -102,15 +148,19 @@ export function flatten(path, matrix) {
       const [x1, y1] = apply(matrix, segment[1], segment[2]);
       const [x2, y2] = apply(matrix, segment[3], segment[4]);
       const [x3, y3] = apply(matrix, segment[5], segment[6]);
-      const length = Math.hypot(x1 - currentX, y1 - currentY) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2);
-      const pieces = Math.max(2, Math.min(64, Math.ceil(Math.sqrt(length) * 1.2)));
-      for (let i = 1; i <= pieces; i += 1) {
-        const t = i / pieces;
-        const u = 1 - t;
-        current.points.push(
-          u * u * u * currentX + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
-          u * u * u * currentY + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
-        );
+      if (exact) {
+        addExactCurve(current.points, currentX, currentY, x1, y1, x2, y2, x3, y3);
+      } else {
+        const length = Math.hypot(x1 - currentX, y1 - currentY) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2);
+        const pieces = Math.max(2, Math.min(64, Math.ceil(Math.sqrt(length) * 1.2)));
+        for (let i = 1; i <= pieces; i += 1) {
+          const t = i / pieces;
+          const u = 1 - t;
+          current.points.push(
+            u * u * u * currentX + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+            u * u * u * currentY + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+          );
+        }
       }
       currentX = x3;
       currentY = y3;

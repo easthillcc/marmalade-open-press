@@ -169,6 +169,21 @@ test('a curve is made of straight pieces that end where the curve ends', () => {
   assert.ok(curve.points.length >= 6);
 });
 
+test('a fill cuts a curve into 2^k equal steps, k as small as Ghostscript keeps the curve within a pixel, and turns along the end legs', () => {
+  const quarter = (radius) => {
+    const leg = 0.5522847498307936 * radius;
+    return [['m', radius, 0], ['c', radius, leg, leg, radius, 0, radius]];
+  };
+  // Measured: a quarter circle of radius 80 is 8 steps, one of 100 is 16, one of 300 is 16 and one of 400 is 32.
+  const steps = (radius) => flatten(quarter(radius), IDENTITY, true)[0].points.length / 2 - 3;
+  assert.deepEqual([4, 12, 25, 80, 95, 100, 300, 400].map(steps), [2, 4, 8, 8, 8, 16, 16, 32]);
+  // The polygon leaves the start along the first control leg, a quarter of a step in, and arrives along the last one.
+  const points = flatten(quarter(100), IDENTITY, true)[0].points;
+  // 16 steps: 3/4 of 1/16 of the leg, which is 55.2 long.
+  assert.ok(Math.abs(points[3] - (55.22847498307936 * 0.75) / 16) < 1e-9 * 100 && points[2] === 100);
+  assert.deepEqual(points.slice(-2), [0, 100]);
+});
+
 // ---------- Strokes
 
 /** The stroke of a line that goes right to 20, 20 and then down, 8 wide, filled as the engine fills shapes. */

@@ -534,7 +534,7 @@ export class Renderer {
    * @param {boolean} evenOdd
    */
   fillPath(evenOdd) {
-    const polygons = flatten(this.path, this.state.matrix);
+    const polygons = flatten(this.path, this.state.matrix, !this.inType3Glyph);
     if (this.glyphCells) {
       this.glyphCells.add(polygons, evenOdd, this.clipBox());
       return;
@@ -557,7 +557,7 @@ export class Renderer {
    * @param {boolean} evenOdd
    */
   clipToPath(evenOdd) {
-    const polygons = flatten(this.path, this.state.matrix);
+    const polygons = flatten(this.path, this.state.matrix, !this.inType3Glyph);
     if (this.clipToRectangle(polygons)) return;
     this.intersectClip(polygons.length ? coverPolygons(polygons, evenOdd, this.clipBox()) : null);
   }
