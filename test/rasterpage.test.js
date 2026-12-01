@@ -308,6 +308,22 @@ test('a filled circle has the pixels Ghostscript paints for it: curves are cut a
   assert.equal(inked(await drawOne(`0 0 0 1 k q ${circle(30.3, 72 - 30.7, 25).slice(0, -2)} W n 0 0 144 72 re f Q`)), 2056);
 });
 
+test('a stroked circle has the pixels Ghostscript paints: a wide line cuts the curve in more steps', async () => {
+  const k = 0.5522847498307936;
+  const circle = (cx, cy, r) => `${cx + r} ${cy} m ${cx + r} ${cy + k * r} ${cx + k * r} ${cy + r} ${cx} ${cy + r} c ${cx - k * r} ${cy + r} ${cx - r} ${cy + k * r} ${cx - r} ${cy} c ${cx - r} ${cy - k * r} ${cx - k * r} ${cy - r} ${cx} ${cy - r} c ${cx + k * r} ${cy - r} ${cx + r} ${cy - k * r} ${cx + r} ${cy} c S`;
+  const inked = (page) => page.data.reduce((count, value, i) => count + (i % 4 === 3 && value === 255 ? 1 : 0), 0);
+  // Counted from what Ghostscript draws at 72 dpi. A circle of radius 20 is 4 steps to a quarter when its line is 1.5 wide and 8 when it is 6 wide.
+  assert.equal(inked(await drawOne(`0 0 0 1 K 6 w ${circle(30, 40, 20)}`)), 924);
+  assert.equal(inked(await drawOne(`0 0 0 1 K 1.5 w ${circle(100, 36, 18)}`)), 320);
+});
+
+test('inside a curve the pieces of a stroke are joined the same way whatever the line join is, as in Ghostscript; at a corner the line join counts', async () => {
+  const curve = (join) => `0 0 0 1 K 6 w ${join} j 30 15 m 32 8 14 45 36 26 c S`;
+  assert.deepEqual([...(await drawOne(curve(0))).data], [...(await drawOne(curve(1))).data]);
+  const corner = (join) => `0 0 0 1 K 6 w ${join} j 20 10 m 50 10 l 20 40 l S`;
+  assert.notDeepEqual([...(await drawOne(corner(0))).data], [...(await drawOne(corner(1))).data]);
+});
+
 test('after something was painted under a soft mask and then text that is not opaque was shown, an image paints every pixel it touches', async () => {
   const pages = (doc) => {
     const group = form(doc, '1 g 0 0 144 72 re f', { Group: { S: 'Transparency', I: true, CS: 'DeviceGray' } });

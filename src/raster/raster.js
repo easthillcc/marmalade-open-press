@@ -549,7 +549,11 @@ export class Renderer {
       this.glyphCells.add(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.clipBox());
       return;
     }
-    this.paintPolygons(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.state.stroke, 'cover', this.state.strokeAlpha);
+    const { matrix, lineWidth } = this.state;
+    // The steps of a curve are counted on the device, with the line width in pixels.
+    const deviceWidth = lineWidth * Math.sqrt(Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));
+    const polygons = flatten(this.path, IDENTITY, this.inType3Glyph ? false : { measure: matrix, width: deviceWidth });
+    this.paintPolygons(this.strokeOutline(polygons, matrix), false, this.state.stroke, 'cover', this.state.strokeAlpha);
   }
 
   /**

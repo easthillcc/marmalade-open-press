@@ -18,8 +18,9 @@
  */
 
 /**
- * A run of straight lines. points holds x0, y0, x1, y1 and so on.
- * @typedef {{points: number[], closed: boolean}} Polygon
+ * A run of straight lines. points holds x0, y0, x1, y1 and so on. inside, when there is one, says for each point whether it
+ * lies inside a curve (flatten with exact): a stroke joins the pieces there with a bevel, whatever the line join is.
+ * @typedef {{points: number[], closed: boolean, inside?: boolean[]}} Polygon
  */
 
 /**
@@ -80,6 +81,9 @@ export const apply = (matrix, x, y) => [matrix[0] * x + matrix[2] * y + matrix[4
  */
 const FLATNESS = 1;
 
+/** How much a line width adds to the second differences that a stroke counts: 0.8954 is 2 x (1 - k) of the circle's Bezier arc, so that a circle of radius r stroked w wide is counted as one of radius r + w. */
+const STROKE_SECOND = 0.8954;
+
 /** The most pieces one curve gets, however long it is. */
 const MOST_PIECES = 1024;
 
@@ -90,22 +94,36 @@ const END_LEG = 0.75;
 const MOST_END_LEG = 0.25;
 
 /**
- * The points that make one curve straight pieces, as Ghostscript does for a fill or a clip, read from its pixels: the
- * curve is cut into 2^k equal steps of the parameter, k the least number for which the largest second difference of the
- * control points, along x plus along y, times 3/4, over the square of the steps is at most the flatness. The polygon
- * does not start along the chord to the first point of the curve: it leaves the start along the first control leg and
- * arrives along the last one, a quarter of a step in, as far as 1/4 of the leg.
- * @param {number[]} out  The points of the polygon so far; this curve's points are added.
+ * How many equal steps of the parameter Ghostscript cuts a curve into for a fill or a clip, read from its pixels: the
+ * least 2^k for which the largest second difference of the control points, along x plus along y, times 3/4, over the
+ * square of the steps, is at most the flatness. A stroke counts as if the curve were wider by the line width (on a
+ * circle: the radius plus the width), so that a wide stroke has more steps.
  * @param {number} x0  The start, then the two control points and the end, in device pixels.
+ * @param {number} width  The line width on the device: 0 for a fill and a clip.
+ * @returns {number} 1, 2, 4 and so on.
  */
-function addExactCurve(out, x0, y0, x1, y1, x2, y2, x3, y3) {
+function exactPieces(x0, y0, x1, y1, x2, y2, x3, y3, width) {
   const ax = x0 - 2 * x1 + x2;
   const ay = y0 - 2 * y1 + y2;
   const bx = x1 - 2 * x2 + x3;
   const by = y1 - 2 * y2 + y3;
-  const second = Math.max(Math.abs(ax), Math.abs(bx)) + Math.max(Math.abs(ay), Math.abs(by));
+  const second = Math.max(Math.abs(ax), Math.abs(bx)) + Math.max(Math.abs(ay), Math.abs(by)) + STROKE_SECOND * width;
   let pieces = 1;
   while (pieces < MOST_PIECES && 0.75 * second > FLATNESS * pieces * pieces) pieces *= 2;
+  return pieces;
+}
+
+/**
+ * The points that make one curve straight pieces. The polygon does not start along the chord to the first point of
+ * the curve: it leaves the start along the first control leg and arrives along the last one, 3/4 of a step in and as far
+ * as 1/4 of the leg, as Ghostscript's does.
+ * @param {Polygon} polygon  The polygon so far; this curve's points are added, and all but the last are marked as inside the curve.
+ * @param {number} pieces  From exactPieces.
+ * @param {number} x0  The start, then the two control points and the end.
+ */
+function addExactCurve(polygon, pieces, x0, y0, x1, y1, x2, y2, x3, y3) {
+  const out = polygon.points;
+  const before = out.length / 2;
   const leg = Math.min(MOST_END_LEG, END_LEG / pieces);
   out.push(x0 + leg * (x1 - x0), y0 + leg * (y1 - y0));
   for (let i = 1; i < pieces; i += 1) {
@@ -117,39 +135,68 @@ function addExactCurve(out, x0, y0, x1, y1, x2, y2, x3, y3) {
     );
   }
   out.push(x3 - leg * (x3 - x2), y3 - leg * (y3 - y2), x3, y3);
+  const inside = (polygon.inside ??= []);
+  while (inside.length < before) inside.push(false);
+  for (let i = before; i < out.length / 2 - 1; i += 1) inside.push(true);
+  inside.push(false);
 }
 
 /**
  * Takes a path through a matrix and makes its curves into straight pieces.
  * @param {PathSegment[]} path
  * @param {Matrix} matrix
- * @param {boolean} [exact]  Cut the curves as Ghostscript cuts those of a fill or a clip (addExactCurve). Otherwise a curve
- *   gets more pieces the longer it is on the device, from 2 to 64: that is for glyphs, which are not drawn by this rule.
+ * @param {boolean | {measure: Matrix, width: number}} [exact]  Cut the curves as Ghostscript cuts those of a fill or a clip (exactPieces,
+ *   addExactCurve). For a stroke, whose path is taken in user space: measure is the matrix to the device, in which the steps are counted,
+ *   and width the line width on the device. Otherwise a curve gets more pieces the longer it is on the device, from 2 to 64:
+ *   that is for glyphs, which are not drawn by this rule.
  * @returns {Polygon[]}
  */
 export function flatten(path, matrix, exact = false) {
+  const measure = exact && exact !== true ? exact.measure : matrix;
+  const width = exact && exact !== true ? exact.width : 0;
   const polygons = [];
   let current = null;
   let currentX = 0;
   let currentY = 0;
   let startX = 0;
   let startY = 0;
+  // The same points as the path has them, for counting the steps of a curve on the device.
+  let penX = 0;
+  let penY = 0;
+  let penStartX = 0;
+  let penStartY = 0;
   for (const segment of path) {
     if (segment[0] === 'm') {
       if (current && current.points.length >= 2) polygons.push(current);
       [currentX, currentY] = apply(matrix, segment[1], segment[2]);
       startX = currentX;
       startY = currentY;
+      penX = segment[1];
+      penY = segment[2];
+      penStartX = penX;
+      penStartY = penY;
       current = { points: [currentX, currentY], closed: false };
     } else if (segment[0] === 'l') {
       [currentX, currentY] = apply(matrix, segment[1], segment[2]);
+      penX = segment[1];
+      penY = segment[2];
       current.points.push(currentX, currentY);
     } else if (segment[0] === 'c') {
       const [x1, y1] = apply(matrix, segment[1], segment[2]);
       const [x2, y2] = apply(matrix, segment[3], segment[4]);
       const [x3, y3] = apply(matrix, segment[5], segment[6]);
       if (exact) {
-        addExactCurve(current.points, currentX, currentY, x1, y1, x2, y2, x3, y3);
+        let pieces;
+        if (measure === matrix) {
+          pieces = exactPieces(currentX, currentY, x1, y1, x2, y2, x3, y3, width);
+        } else {
+          const [m0x, m0y] = apply(measure, penX, penY);
+          const [m1x, m1y] = apply(measure, segment[1], segment[2]);
+          const [m2x, m2y] = apply(measure, segment[3], segment[4]);
+          const [m3x, m3y] = apply(measure, segment[5], segment[6]);
+          pieces = exactPieces(m0x, m0y, m1x, m1y, m2x, m2y, m3x, m3y, width);
+        }
+        addExactCurve(current, pieces, currentX, currentY, x1, y1, x2, y2, x3, y3);
       } else {
         const length = Math.hypot(x1 - currentX, y1 - currentY) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2);
         const pieces = Math.max(2, Math.min(64, Math.ceil(Math.sqrt(length) * 1.2)));
@@ -164,11 +211,15 @@ export function flatten(path, matrix, exact = false) {
       }
       currentX = x3;
       currentY = y3;
+      penX = segment[5];
+      penY = segment[6];
     } else if (segment[0] === 'h') {
       if (current) {
         current.closed = true;
         currentX = startX;
         currentY = startY;
+        penX = penStartX;
+        penY = penStartY;
       }
     }
   }
@@ -704,7 +755,11 @@ function splitIntoDashes(polygon, dash, phase) {
   const total = dash.reduce((sum, length) => sum + length, 0);
   if (!(total > 0)) return [polygon];
   const points = polygon.points.slice();
-  if (polygon.closed) points.push(points[0], points[1]);
+  const flags = polygon.inside ? polygon.inside.slice() : [];
+  if (polygon.closed) {
+    points.push(points[0], points[1]);
+    flags.push(Boolean(flags[0]));
+  }
   const dashes = [];
   // A pattern of odd length is read twice, so that dashes and gaps swap on the second pass.
   const pattern = dash.length % 2 ? dash.concat(dash) : dash;
@@ -724,6 +779,7 @@ function splitIntoDashes(polygon, dash, phase) {
     }
   }
   let current = on ? [points[0], points[1]] : null;
+  let currentFlags = on ? [Boolean(flags[0])] : null;
   for (let i = 0; i + 3 < points.length; i += 2) {
     let fromX = points[i];
     let fromY = points[i + 1];
@@ -737,10 +793,12 @@ function splitIntoDashes(polygon, dash, phase) {
       length -= remaining;
       if (on) {
         current.push(fromX, fromY);
-        dashes.push({ points: current, closed: false });
+        currentFlags.push(false);
+        dashes.push({ points: current, closed: false, inside: currentFlags });
         current = null;
       } else {
         current = [fromX, fromY];
+        currentFlags = [false];
       }
       index = (index + 1) % pattern.length;
       remaining = pattern[index];
@@ -749,9 +807,12 @@ function splitIntoDashes(polygon, dash, phase) {
       if (remaining <= 0) remaining = 1e-6;
     }
     remaining -= length;
-    if (on) current.push(toX, toY);
+    if (on) {
+      current.push(toX, toY);
+      currentFlags.push(Boolean(flags[i / 2 + 1]));
+    }
   }
-  if (on && current && current.length >= 4) dashes.push({ points: current, closed: false });
+  if (on && current && current.length >= 4) dashes.push({ points: current, closed: false, inside: currentFlags });
   return dashes;
 }
 
@@ -822,14 +883,19 @@ export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, 
   for (const polygon of userPolygons) {
     // A point repeated has no direction, so it is dropped; so is the last point of a closed line when it repeats the first.
     const points = [polygon.points[0], polygon.points[1]];
+    const inside = [Boolean(polygon.inside?.[0])];
     for (let i = 2; i < polygon.points.length; i += 2) {
-      if (polygon.points[i] !== points[points.length - 2] || polygon.points[i + 1] !== points[points.length - 1]) points.push(polygon.points[i], polygon.points[i + 1]);
+      if (polygon.points[i] !== points[points.length - 2] || polygon.points[i + 1] !== points[points.length - 1]) {
+        points.push(polygon.points[i], polygon.points[i + 1]);
+        inside.push(Boolean(polygon.inside?.[i / 2]));
+      }
     }
     if (polygon.closed && points.length > 4 && points[0] === points[points.length - 2] && points[1] === points[points.length - 1]) {
       points.pop();
       points.pop();
+      inside.pop();
     }
-    lines.push({ points, closed: polygon.closed });
+    lines.push({ points, closed: polygon.closed, inside });
   }
   if (dash && dash.length) lines = lines.flatMap((line) => splitIntoDashes(line, dash, phase));
   for (const line of lines) {
@@ -886,7 +952,9 @@ export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, 
       const dot = directionX * nextDirectionX + directionY * nextDirectionY;
       // Two pieces in one straight line need no join.
       if (Math.abs(cross) < 1e-9 && dot > 0) continue;
-      if (join === 1) {
+      // Inside a curve the pieces are joined with a bevel, as Ghostscript joins them, whatever the line join is.
+      const kind = line.inside[next] ? 2 : join;
+      if (kind === 1) {
         add(circle(toX, toY, half, matrix));
         continue;
       }
@@ -897,7 +965,7 @@ export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, 
       const outer1Y = toY + side * (-directionX * half);
       const outer2X = toX + side * (nextDirectionY * half);
       const outer2Y = toY + side * (-nextDirectionX * half);
-      if (join === 0) {
+      if (kind === 0) {
         // The miter is as long as half the width over the sine of half the angle between the pieces; past the limit the join is a bevel.
         const cosine = -dot;
         const sineOfHalf = Math.sqrt(Math.max(0, (1 - cosine) / 2));
