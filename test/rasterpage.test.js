@@ -269,3 +269,35 @@ test('a fill paints every pixel it overlaps, also a hair of one, as Ghostscript 
   assert.deepEqual([...path.data], [...page.data]);
   assert.deepEqual([...clipped.data], [...page.data]);
 });
+
+test('after something was painted under a soft mask and then text that is not opaque was shown, an image paints every pixel it touches', async () => {
+  const pages = (doc) => {
+    const group = form(doc, '1 g 0 0 144 72 re f', { Group: { S: 'Transparency', I: true, CS: 'DeviceGray' } });
+    const resources = {
+      XObject: { Im0: image(doc, 2, 2, 'DeviceCMYK', new Array(16).fill(255).map((value, i) => (i % 4 === 3 ? 255 : 0))) },
+      ExtGState: { S: { SMask: { Type: 'Mask', S: 'Luminosity', G: group } }, N: { SMask: n('None') }, Half: { ca: 0.5 }, Full: { ca: 1 } },
+    };
+    const picture = 'q 20 0 0 20 40.4 20.3 cm /Im0 Do Q';
+    const text = 'BT /F1 10 Tf 100 50 Td (a) Tj ET';
+    return [
+      // Nothing special: the pixels whose centre is inside, columns 40 to 59 and rows 32 to 51.
+      { content: picture, resources },
+      // Painted under the soft mask, then opaque text: nothing changes.
+      { content: `/S gs 0 0 0 1 k 0 0 4 4 re f /N gs /Full gs ${text} ${picture}`, resources },
+      // Painted under the soft mask, then half-transparent text: the box 40.4 to 60.4 by 31.7 to 51.7 is painted whole.
+      { content: `/S gs 0 0 0 1 k 0 0 4 4 re f /N gs /Half gs ${text} /Full gs ${picture}`, resources },
+      // Half-transparent text with no soft mask before it: nothing changes.
+      { content: `/Half gs ${text} /Full gs ${picture}`, resources },
+    ];
+  };
+  const [plain, opaqueText, halfText, noMask] = await draw(pages);
+  const box = (page) => {
+    const found = [];
+    for (let y = 0; y < page.height; y += 1) for (let x = 20; x < page.width; x += 1) if (page.inksAt(x, y)[3] === 255 && x < 80 && y > 20) found.push([x, y]);
+    return [found[0][0], Math.max(...found.map(([x]) => x)), found[0][1], Math.max(...found.map(([, y]) => y))];
+  };
+  assert.deepEqual(box(plain), [40, 59, 32, 51]);
+  assert.deepEqual(box(opaqueText), [40, 59, 32, 51]);
+  assert.deepEqual(box(halfText), [40, 60, 31, 51]);
+  assert.deepEqual(box(noMask), [40, 59, 32, 51]);
+});

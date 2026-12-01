@@ -80,6 +80,13 @@ import { decodeStream, pageContent, pageResources } from './pdfutil.js';
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 
+/** The operators that put ink on the page: paths, shadings, images and text. */
+const PAINTING_OPERATORS = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'sh', 'Do', 'BI', 'Tj', 'TJ', "'", '"']);
+
+/** The text render modes that paint the inside of the letters, and those that paint their outline. */
+const FILLING_TEXT_MODES = new Set([0, 2, 4, 6]);
+const STROKING_TEXT_MODES = new Set([1, 2, 5, 6]);
+
 /** The keys of a graphics state dictionary that change nothing in the pixels: hints for a device, and its type. */
 const IGNORED_STATE_KEYS = new Set(['Type', 'SM', 'FL', 'TK', 'HT', 'RI', 'OPM', 'BG', 'BG2', 'UCR', 'UCR2']);
 
@@ -265,6 +272,17 @@ export class Renderer {
     this.inType3Glyph = false;
     /** The cells of the Type 3 glyph being drawn as a mask (d1), or null. @type {GlyphCells | null} */
     this.glyphCells = null;
+    this.resetPageFlags();
+  }
+
+  /**
+   * Starts the page's two flags over. Both are read from the content from its start, so a band gives what the whole page gives.
+   * softMaskUsed: something was painted under a soft mask. edgesOutward: after that, text was shown that is not opaque.
+   * From then on Ghostscript draws every image to the outer edge of the pixels it touches, not by the pixel centres.
+   */
+  resetPageFlags() {
+    this.softMaskUsed = false;
+    this.edgesOutward = false;
   }
 
   /**
@@ -319,6 +337,7 @@ export class Renderer {
     this.stack = [];
     this.textClip = null;
     this.colourLocked = false;
+    this.resetPageFlags();
     try {
       this.run(parseContent(pageContent(this.page)), pageResources(this.page), this.pageMatrix);
     } catch (error) {
@@ -651,6 +670,7 @@ export class Renderer {
     };
     for (const { op, args, dict, data } of operations) {
       this.path = path;
+      if (PAINTING_OPERATORS.has(op) && this.state.softMask) this.softMaskUsed = true;
       switch (op) {
         // The graphics state
         case 'q': this.stack.push(copyState(this.state)); break;
@@ -1209,7 +1229,7 @@ export class Renderer {
 
   /**
    * Paints an image over the unit square of user space, which is where the matrix puts every image (8.9.5).
-   * A pixel is painted when its centre is inside the image.
+   * A pixel is painted when its centre is inside the image; after edgesOutward is set, when any part of it is.
    * @param {import('./image.js').DecodedImage} image
    */
   paintImage(image) {
@@ -1226,10 +1246,11 @@ export class Renderer {
     const y1 = Math.min(box.y1, Math.ceil(Math.max(...corners.map((corner) => corner[1]))));
     if (x1 <= x0 || y1 <= y0) return;
     const sample = makeSampler(image, matrix, inverse, state.fill.ink);
+    const outward = this.edgesOutward;
     const shade = (x, y, out) => {
       const u = inverse[0] * (x + 0.5) + inverse[2] * (y + 0.5) + inverse[4];
       const v = inverse[1] * (x + 0.5) + inverse[3] * (y + 0.5) + inverse[5];
-      if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+      if (!outward && (u < 0 || u >= 1 || v < 0 || v >= 1)) {
         out[4] = 0;
         return;
       }
@@ -1339,6 +1360,8 @@ export class Renderer {
     const { state } = this;
     const { font } = state;
     if (!font) this.fail('text shown without a font');
+    const textAlpha = FILLING_TEXT_MODES.has(state.renderMode) ? state.fillAlpha : STROKING_TEXT_MODES.has(state.renderMode) ? state.strokeAlpha : 1;
+    if (this.softMaskUsed && textAlpha < 1) this.edgesOutward = true;
     const bytesPerCode = font.kind === 'truetype' ? 2 : 1;
     let matrix = textMatrix;
     for (let i = 0; i + bytesPerCode <= string.length; i += bytesPerCode) {
