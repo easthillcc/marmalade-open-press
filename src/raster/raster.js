@@ -44,6 +44,7 @@ import { decodeStream, pageContent, pageResources } from './pdfutil.js';
  * @property {Paint} fill
  * @property {Paint} stroke
  * @property {number} lineWidth
+ * @property {boolean} strokeAdjust  Stroke adjustment (SA): straight lines along the pixel grid get whole-pixel edges.
  * @property {number} cap  0 butt, 1 round, 2 square.
  * @property {number} join  0 miter, 1 round, 2 bevel.
  * @property {number} miter  The miter limit.
@@ -78,7 +79,7 @@ import { decodeStream, pageContent, pageResources } from './pdfutil.js';
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 
 /** The keys of a graphics state dictionary that change nothing in the pixels: hints for a device, and its type. */
-const IGNORED_STATE_KEYS = new Set(['Type', 'SA', 'SM', 'FL', 'TK', 'HT', 'RI', 'OPM', 'BG', 'BG2', 'UCR', 'UCR2']);
+const IGNORED_STATE_KEYS = new Set(['Type', 'SM', 'FL', 'TK', 'HT', 'RI', 'OPM', 'BG', 'BG2', 'UCR', 'UCR2']);
 
 /** A tiling pattern of more tiles than this is refused: it would take a time nobody waits for. */
 const MAX_TILES = 200000;
@@ -157,6 +158,7 @@ function initialState(matrix) {
     fill: { ink: [0, 0, 0, 255], space: null, pattern: null },
     stroke: { ink: [0, 0, 0, 255], space: null, pattern: null },
     lineWidth: 1,
+    strokeAdjust: false,
     cap: 0,
     join: 0,
     miter: 10,
@@ -493,8 +495,8 @@ export class Renderer {
    * @returns {Polygon[]} The outline of its stroke with the line of the state, in device pixels.
    */
   strokeOutline(userPolygons, matrix) {
-    const { lineWidth, cap, join, miter, dash, phase } = this.state;
-    return strokePolygons(userPolygons, matrix, { width: lineWidth, cap, join, miter, dash, phase });
+    const { lineWidth, cap, join, miter, dash, phase, strokeAdjust } = this.state;
+    return strokePolygons(userPolygons, matrix, { width: lineWidth, cap, join, miter, dash, phase, adjust: strokeAdjust });
   }
 
   /**
@@ -735,6 +737,7 @@ export class Renderer {
       if (key === 'ca') state.fillAlpha = numberOf(value, 1);
       else if (key === 'CA') state.strokeAlpha = numberOf(value, 1);
       else if (key === 'LW') state.lineWidth = numberOf(value, 1);
+      else if (key === 'SA') state.strokeAdjust = value === PDFBool.True;
       else if (key === 'LC') state.cap = numberOf(value, 0);
       else if (key === 'LJ') state.join = numberOf(value, 0);
       else if (key === 'ML') state.miter = numberOf(value, 10);

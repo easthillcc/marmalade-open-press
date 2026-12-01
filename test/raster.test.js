@@ -14,7 +14,7 @@ import { PDFContext, PDFRawStream } from 'pdf-lib';
 import sharp from 'sharp';
 import { BLEND_MODES, blendCmyk } from '../src/raster/blend.js';
 import { RasterError } from '../src/raster/error.js';
-import { fillPolygons, fillPolygonsFine, flatten, strokePolygons, touchSpan } from '../src/raster/geom.js';
+import { fillPolygons, fillPolygonsFine, flatten, snapStrokeBody, strokePolygons, touchSpan } from '../src/raster/geom.js';
 import { decodeJpeg } from '../src/raster/jpeg.js';
 import { parseContent } from '../src/raster/lexer.js';
 import { makeFunction } from '../src/raster/pdffn.js';
@@ -165,6 +165,25 @@ test('a join is on the outer side of the turn: a miter fills the corner, a bevel
   assert.equal(at(corner(0, 1.5), 23, 16), 255);
   // Nothing sticks out on the inner side, whatever the join.
   for (const mask of [miter, bevel, round]) assert.deepEqual([at(mask, 15, 24), at(mask, 14, 25), at(mask, 12, 27)], [0, 0, 0]);
+});
+
+test('stroke adjustment puts the long edges of a straight body on pixel edges, and leaves a slanted body alone', () => {
+  // A horizontal body 3.125 pixels thick around 454.51: four whole rows, 453 to 456.
+  const horizontal = snapStrokeBody([10, 452.9475, 90, 452.9475, 90, 456.0725, 10, 456.0725]);
+  assert.deepEqual(horizontal, [10, 453, 90, 453, 90, 457, 10, 457]);
+  // The same body a tenth of a pixel lower keeps its four rows.
+  assert.deepEqual(snapStrokeBody([10, 453.0475, 90, 453.0475, 90, 456.1725, 10, 456.1725]), [10, 453, 90, 453, 90, 457, 10, 457]);
+  // A vertical body: the x values move, the y values stay.
+  assert.deepEqual(snapStrokeBody([20.2, 5, 20.2, 50, 22.4, 50, 22.4, 5]), [20, 5, 20, 50, 23, 50, 23, 5]);
+  // Slanted: returned as it is.
+  const slanted = [0, 0, 10, 1, 10, 3, 0, 2];
+  assert.equal(snapStrokeBody(slanted), slanted);
+  // strokePolygons applies it to the bodies only when asked.
+  const path = [{ points: [10, 454.51, 90, 454.51], closed: false }];
+  const line = { width: 3.125, cap: 0, join: 0, miter: 10, dash: [], phase: 0 };
+  const rows = (polygons) => [Math.min(...polygons[0].points.filter((_, i) => i % 2 === 1)), Math.max(...polygons[0].points.filter((_, i) => i % 2 === 1))];
+  assert.deepEqual(rows(strokePolygons(path, [1, 0, 0, 1, 0, 0], { ...line, adjust: true })), [453, 457]);
+  assert.deepEqual(rows(strokePolygons(path, [1, 0, 0, 1, 0, 0], line)), [452.9475, 456.0725]);
 });
 
 test('a turn to the other side puts the join on the other side', () => {

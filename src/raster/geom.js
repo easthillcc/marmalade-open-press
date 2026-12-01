@@ -493,16 +493,45 @@ function splitIntoDashes(polygon, dash, phase) {
 }
 
 /**
+ * Stroke adjustment (ISO 32000-1, 10.6.5): the body of a straight piece of line that is horizontal or vertical on
+ * the device has its two long edges moved to whole pixel edges, so that lines of one width print with one thickness
+ * wherever they fall on the pixel grid. The thickness is rounded up to a whole number of pixels, then each edge goes
+ * to the nearest pixel edge around the same centre. The rule was fitted to what Ghostscript prints for a line of three
+ * pixels and more; for a line of about a pixel and a half it gives two rows where Ghostscript prints three.
+ * @param {number[]} corners  The four device corners of the body, x then y: the first two and the last two are the long edges.
+ * @returns {number[]} The corners with the long edges on pixel edges, or the same array when the body is slanted or has no thickness.
+ */
+export function snapStrokeBody(corners) {
+  const xs = [corners[0], corners[2], corners[4], corners[6]];
+  const ys = [corners[1], corners[3], corners[5], corners[7]];
+  const horizontal = ys[0] === ys[1] && ys[2] === ys[3];
+  const vertical = xs[0] === xs[1] && xs[2] === xs[3];
+  if (!horizontal && !vertical) return corners;
+  const across = horizontal ? ys : xs;
+  const low = Math.min(...across);
+  const high = Math.max(...across);
+  if (!(high > low)) return corners;
+  const centre = (low + high) / 2;
+  const half = Math.ceil(high - low) / 2;
+  const snappedLow = Math.floor(centre - half + 0.5);
+  const snappedHigh = Math.floor(centre + half + 0.5);
+  const snapped = corners.slice();
+  for (let i = horizontal ? 1 : 0; i < 8; i += 2) snapped[i] = snapped[i] === low ? snappedLow : snappedHigh;
+  return snapped;
+}
+
+/**
  * The outline of a stroke, as closed polygons whose union, filled with the nonzero rule, is the stroke: one
  * rectangle per piece of line, and a shape for each cap and join (ISO 32000-1, 8.4.3). The line width and the
  * dashes are sizes in user space, so the outline is built there and then taken through the matrix.
  * @param {Polygon[]} userPolygons  The path in user space: flatten() with the identity matrix.
  * @param {Matrix} matrix  User space to device.
- * @param {{width: number, cap: number, join: number, miter: number, dash: number[], phase: number}} line
+ * @param {{width: number, cap: number, join: number, miter: number, dash: number[], phase: number, adjust?: boolean}} line
  *   cap: 0 butt, 1 round, 2 square. join: 0 miter, 1 round, 2 bevel. miter: the miter limit.
+ *   adjust: stroke adjustment is on (see snapStrokeBody); caps and joins are not moved.
  * @returns {Polygon[]} In device pixels.
  */
-export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, dash, phase }) {
+export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, dash, phase, adjust = false }) {
   const outline = [];
   const half = width / 2;
   const add = (points) => outline.push({ points: windPositive(points), closed: true });
@@ -563,7 +592,8 @@ export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, 
           toY += directionY * half;
         }
       }
-      add(toDevice([fromX + normalX, fromY + normalY, toX + normalX, toY + normalY, toX - normalX, toY - normalY, fromX - normalX, fromY - normalY]));
+      const body = toDevice([fromX + normalX, fromY + normalY, toX + normalX, toY + normalY, toX - normalX, toY - normalY, fromX - normalX, fromY - normalY]);
+      add(adjust ? snapStrokeBody(body) : body);
       if (!line.closed && cap === 1) {
         if (i === 0) add(circle(q[0], q[1], half, matrix));
         if (i === pieces - 1) add(circle(q[2 * next], q[2 * next + 1], half, matrix));
