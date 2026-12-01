@@ -436,7 +436,6 @@ export class Hinter {
     if (this.depth >= CALL_DEPTH) this.fail('calls nested too deep');
     this.depth += 1;
     let ip = 0;
-    const { stack } = this;
     // The code is checked as it runs: a jump out of the code ends the program in error.
     while (ip < code.length) {
       this.steps += 1;
@@ -471,14 +470,13 @@ export class Hinter {
             case 0x2d: this.depth -= 1; return; // ENDF
             case 0x2b: this.callFunction(this.pop(), 1); break;
             case 0x2a: { const id = this.pop(); const times = this.pop(); this.callFunction(id, times); break; }
-            default: this.simple(opcode, code, ip);
+            default: this.simple(opcode);
           }
         }
       }
       ip += length;
     }
     this.depth -= 1;
-    void stack;
   }
 
   /**
@@ -549,14 +547,10 @@ export class Hinter {
   /**
    * The instructions that do one thing and need no knowledge of the code around them.
    * @param {number} opcode
-   * @param {Uint8Array} code
-   * @param {number} ip
    */
-  simple(opcode, code, ip) {
+  simple(opcode) {
     const { gs } = this;
     const pop = () => this.pop();
-    void code;
-    void ip;
     switch (opcode) {
       case 0x00: case 0x01: { // SVTCA
         const x = opcode & 1;
