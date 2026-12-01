@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PDFDocument, PDFName } from 'pdf-lib';
-import { findTransparency, transparencyIn } from '../src/transparency.js';
+import { dropPlainGroups, findTransparency, transparencyIn } from '../src/transparency.js';
 
 const n = (text) => PDFName.of(text);
 
@@ -63,6 +63,39 @@ test('a soft mask is found in a graphics state and on an image', async () => {
 test('a form with a group is a transparency group', async () => {
   const group = { Group: { S: 'Transparency', CS: 'DeviceCMYK' } };
   assert.deepEqual(await kindsOf((context) => ({ XObject: { Fm0: form(context, group) } })), ['transparency group']);
+});
+
+test('a plain group alone is not transparency: it counts only next to another kind, or when it is a knockout group', async () => {
+  // What Chromium puts on the pages after one mix-blend-mode: isolated, no colour space of its own.
+  const plain = { Group: { Type: 'Group', S: 'Transparency', I: true } };
+  assert.deepEqual(await kindsOf((context) => ({ XObject: { Fm0: form(context, plain) } })), []);
+  assert.deepEqual(
+    await kindsOf((context) => ({ ExtGState: { G0: { ca: 0.5 } }, XObject: { Fm0: form(context, plain) } })),
+    ['opacity', 'transparency group'],
+  );
+  const knockout = { Group: { S: 'Transparency', K: true } };
+  assert.deepEqual(await kindsOf((context) => ({ XObject: { Fm0: form(context, knockout) } })), ['transparency group']);
+});
+
+test('dropPlainGroups takes the groups off the pages without transparency, and leaves a form that a page with transparency shares', async () => {
+  const plain = { Group: { S: 'Transparency', I: true } };
+  let shared;
+  const doc = await pagesWith(
+    (context) => {
+      shared = form(context, plain);
+      return { ExtGState: { G0: { BM: 'Multiply' } }, XObject: { Fm0: shared } };
+    },
+    (context) => ({ XObject: { Fm0: shared, Fm1: form(context, plain) } }),
+    () => ({}),
+  );
+  const groupOf = (page, key) => page.node.Resources().lookup(n('XObject')).lookup(n(key)).dict.has(n('Group'));
+  assert.equal(dropPlainGroups(doc), true);
+  const [first, second] = doc.getPages();
+  assert.equal(groupOf(first, 'Fm0'), true);
+  assert.equal(groupOf(second, 'Fm0'), true, 'the form the first page paints with too keeps its group');
+  assert.equal(groupOf(second, 'Fm1'), false);
+  assert.deepEqual(transparencyIn(doc).map((page) => page.kinds), [['blend mode', 'transparency group'], [], []]);
+  assert.equal(dropPlainGroups(doc), false, 'nothing is left to take off');
 });
 
 test('a graphics state kept as an object of its own is read too', async () => {

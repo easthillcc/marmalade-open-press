@@ -27,7 +27,7 @@ export const ERROR_CODES = Object.freeze({
   INVALID_PROFILE: 'INVALID_PROFILE',
   /** The colour table is missing, is not valid JSON, or has an entry that is not valid. */
   INVALID_COLOUR_TABLE: 'INVALID_COLOUR_TABLE',
-  /** The PDF given to exportAs is not one that convert wrote. */
+  /** The PDF given to exportAs is not one that convert wrote, or the PDF given to convert is one that it already wrote. */
   INVALID_PDF: 'INVALID_PDF',
   /** A path asked for by the MCP server is outside the folder it is confined to (OPEN_PRESS_ROOT). */
   OUTSIDE_ROOT: 'OUTSIDE_ROOT',

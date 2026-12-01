@@ -173,6 +173,35 @@ test('render prints a file, with its images and backgrounds', async () => {
   assert.ok(pdf.length > 40_000, 'the photograph is missing');
 });
 
+test('onMissing is told of each file the page asks for and does not get, once, and of nothing when all is there', async (t) => {
+  const folder = await scratchFolder(t);
+  const page = join(folder, 'page.html');
+  await writeFile(page, '<link rel="stylesheet" href="gone.css"><img src="gone.jpg"><img src="gone.jpg"><p>Text</p>');
+  const missing = [];
+  await render(page, { onMissing: (address) => missing.push(address) });
+  assert.deepEqual(missing.sort(), ['gone.css', 'gone.jpg'].map((name) => pathToFileURL(join(folder, name)).href));
+  const none = [];
+  await render(poster, { onMissing: (address) => none.push(address) });
+  assert.deepEqual(none, []);
+  await assert.rejects(render(poster, { onMissing: 'yes' }), { code: 'INVALID_OPTION' });
+});
+
+test('a size on @page :first or on a named page is kept, and the other pages get A5 plus the bleed', async () => {
+  const sizes = async (markup) => (await PDFDocument.load(await render(markup, { bleed: 3 }))).getPages().map((page) => page.getSize());
+  const [first, second] = await sizes('<style>@page :first { size: A4 }</style><p>One</p><p style="break-before: page">Two</p>');
+  near(first.width, 210 * MM);
+  near(first.height, 297 * MM);
+  exact(second.width, 154 * MM);
+  exact(second.height, 216 * MM);
+  const [plain, wide] = await sizes('<style>@page wide { size: A4 landscape } .wide { page: wide }</style><p>One</p><p class="wide">Two</p>');
+  exact(plain.width, 154 * MM);
+  near(wide.width, 297 * MM);
+  // A rule that only turns the page still gets the size: the rule that is added has to win over it.
+  const [turned] = await sizes('<style>@page { size: landscape }</style><p>One</p>');
+  exact(turned.width, 216 * MM);
+  exact(turned.height, 154 * MM);
+});
+
 test('render refuses a file that is not there', async () => {
   await assert.rejects(render('examples/no-such-page.html'), /Cannot read examples\/no-such-page\.html/);
   await assert.rejects(render('examples/no-such-page.html'), { code: 'INPUT_NOT_FOUND' });

@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -189,6 +189,53 @@ test('formatReport warns of a stand-in profile, a soft image and Type 3 fonts, a
       'RGB left: 1',
     ].join('\n'),
   );
+});
+
+test('formatReport warns of the files the page did not get, after the profile and before the images', () => {
+  const lines = formatReport({ ...report, standIn: true }, ['/tmp/photo.jpg', 'https://example.com/font.woff2']).split('\n');
+  assert.deepEqual(lines.filter((line) => line.startsWith('Warning: ')), [
+    'Warning: the profile is a stand-in, not for press. Ask your printer for theirs and give it as the profile.',
+    'Warning: the page asked for 2 files it did not get, so an image, a font or a style may be missing in print: /tmp/photo.jpg, https://example.com/font.woff2.',
+  ]);
+});
+
+test('an output that is the page itself is refused before anything is drawn, and the page is left as it was', async (t) => {
+  const folder = await scratchFolder(t);
+  const page = join(folder, 'page.html');
+  const link = join(folder, 'link.html');
+  await writeFile(page, '<p>Still a page</p>');
+  await symlink(page, link);
+  for (const output of [page, link]) {
+    const { code, err } = await open(page, output);
+    assert.equal(code, 2);
+    assert.equal(err, 'The output is the page itself, and writing it would replace the page. Give the output another name, such as page.pdf.');
+  }
+  const { out } = await open(page, page, '--json');
+  assert.equal(JSON.parse(out).code, 'INVALID_OPTION');
+  assert.equal(await readFile(page, 'utf8'), '<p>Still a page</p>');
+});
+
+test('a page that asks for an image that is not there is printed, with a warning even without --check', async (t) => {
+  const folder = await scratchFolder(t);
+  const page = join(folder, 'page.html');
+  await writeFile(page, '<p>A picture should be here</p><img src="no-such-photo.jpg">');
+  const plain = await open(page, join(folder, 'plain.pdf'));
+  assert.equal(plain.code, 0);
+  assert.match(plain.err, /Warning: the page asked for a file it did not get, .*no-such-photo\.jpg\.$/m);
+  const { code, out } = await open(page, join(folder, 'page.pdf'), '--json');
+  const json = JSON.parse(out);
+  assert.equal(code, 0);
+  assert.deepEqual(json.missing, [join(folder, 'no-such-photo.jpg')]);
+  // Chromium draws its own small mark in the hole, which is an image too, hence the last warning.
+  assert.deepEqual(json.warnings.map((warning) => warning.code), ['stand-in-profile', 'missing-files', 'low-resolution']);
+});
+
+test('a page that prints nothing at all is written, with a warning that says so', async (t) => {
+  const folder = await scratchFolder(t);
+  // An unclosed title swallows the rest of the document, so Chromium draws a bare page.
+  const { code, err } = await open('<title>Lost<p>Nobody sees this</p>', join(folder, 'bare.pdf'));
+  assert.equal(code, 0);
+  assert.match(err, /^Warning: no ink is printed on any page\./m);
 });
 
 test('formatReport leaves out the resolution when no image is drawn', () => {

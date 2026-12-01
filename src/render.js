@@ -24,6 +24,9 @@ import { VERSION } from './version.js';
  * @property {import('playwright').Browser} [browser]  A browser the caller already launched. render then opens its own
  *   page in it and closes only that page, never the browser, so one Chromium can print many PDFs. Playwright is not
  *   loaded at all when this is given.
+ * @property {(address: string) => void} [onMissing]  Called once for each file the page asks for and does not get: an
+ *   image, a stylesheet, a font or a script that is not there, or that its server refuses. The page is printed all
+ *   the same, with Chromium's broken-image mark or a fallback font in its place, so this is the only sign of it.
  */
 
 /** The moments a page can be called loaded at. @type {readonly string[]} */
@@ -79,7 +82,7 @@ export function inputUrl(input) {
  * @returns {Promise<Uint8Array>} An RGB PDF.
  */
 export async function render(input, options = {}) {
-  const { bleed = 0, timeout = 30000, waitUntil = 'networkidle', browser: given } = options;
+  const { bleed = 0, timeout = 30000, waitUntil = 'networkidle', browser: given, onMissing } = options;
   if (typeof bleed !== 'number' || !Number.isFinite(bleed) || bleed < 0) {
     throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The bleed is a size in millimetres, 0 or more.');
   }
@@ -91,6 +94,9 @@ export async function render(input, options = {}) {
   }
   if (given !== undefined && typeof given?.newPage !== 'function') {
     throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The browser option is a Playwright browser that is already launched.');
+  }
+  if (onMissing !== undefined && typeof onMissing !== 'function') {
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The onMissing option is a function, called with the address of each file the page did not get.');
   }
   const url = inputUrl(input);
   if (url !== null && url.startsWith('file:')) {
@@ -105,6 +111,7 @@ export async function render(input, options = {}) {
   let page;
   try {
     page = await browser.newPage();
+    if (onMissing !== undefined) watchMissing(page, onMissing);
     // 'networkidle' by default, so images and web fonts have arrived before the page is printed.
     try {
       if (url !== null) {
@@ -123,6 +130,30 @@ export async function render(input, options = {}) {
     if (given === undefined) await browser.close();
     else await page?.close();
   }
+}
+
+/**
+ * Tells of every file the page asks for and does not get, each address once. The page itself is not one of them: when
+ * it cannot be had, the run fails. A request the page gave up by itself (aborted) is not a missing file.
+ * @param {import('playwright').Page} page  A page that has not loaded anything yet.
+ * @param {(address: string) => void} onMissing
+ * @returns {void}
+ */
+function watchMissing(page, onMissing) {
+  const told = new Set();
+  /** @param {import('playwright').Request} request */
+  const tell = (request) => {
+    const address = request.url();
+    if (request.isNavigationRequest() || told.has(address)) return;
+    told.add(address);
+    onMissing(address);
+  };
+  page.on('requestfailed', (request) => {
+    if (request.failure()?.errorText !== 'net::ERR_ABORTED') tell(request);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) tell(response.request());
+  });
 }
 
 /**
@@ -177,6 +208,29 @@ async function underlayCanvas(page) {
 }
 
 /**
+ * Gives the page a size it does not name itself, as one more @page rule.
+ * When no rule of the page sets a size, the rule goes first, so that a rule of the page with a selector, such as
+ * @page :first or a named page, still wins for its own pages: Chromium lets the last rule that applies win. When a
+ * rule of the page sets only the orientation, the rule goes last, because it has to win over that one.
+ * @param {import('playwright').Page} page
+ * @param {string} css  The size, such as '154mm 216mm'.
+ * @param {boolean} first  True to put the rule before every stylesheet of the page.
+ * @returns {Promise<void>}
+ */
+async function addPageSize(page, css, first) {
+  const content = `@page { size: ${css} }`;
+  if (!first) {
+    await page.addStyleTag({ content });
+    return;
+  }
+  await page.evaluate((text) => {
+    const style = document.createElement('style');
+    style.textContent = text;
+    document.documentElement.prepend(style);
+  }, content);
+}
+
+/**
  * Prints the page at the size its @page rule asks for, or on A5 plus the bleed, and makes the page boxes exact:
  * Chromium rounds a page size to whole points, and exactPageBoxes puts back the size that was asked for. The canvas
  * colour is laid under the page first (see underlayCanvas), so the exact edge is painted too.
@@ -192,7 +246,7 @@ async function printAtSize(page, bleed) {
   // A stylesheet that could not be read may set the size, so nothing is assumed and Chromium's own size stands.
   if (named === null) return print();
   const css = namesPageSize(named) ? named : defaultPageCss(named, bleed);
-  if (css !== named) await page.addStyleTag({ content: `@page { size: ${css} }` });
+  if (css !== named) await addPageSize(page, css, named === '');
   const size = parsePageSize(css);
   const pdf = await print();
   return size === null ? pdf : exactPageBoxes(pdf, size, canvas);

@@ -25,7 +25,7 @@ const report = {
 
 const KEYS = [
   'tool', 'version', 'ok', 'exitCode', 'format', 'files', 'profile', 'standIn', 'trim', 'bleed', 'vectors', 'neutrals',
-  'tableHits', 'images', 'maxInk', 'lowestPpi', 'type3Fonts', 'left', 'rgbLeft', 'warnings', 'export',
+  'tableHits', 'images', 'maxInk', 'lowestPpi', 'type3Fonts', 'missing', 'left', 'rgbLeft', 'warnings', 'export',
 ];
 
 test('a clean run is ok, with every field in a fixed order and the numbers rounded', () => {
@@ -49,6 +49,7 @@ test('a clean run is ok, with every field in a fixed order and the numbers round
     maxInk: 223.53,
     lowestPpi: { ppi: 312.4, image: 12, page: 1 },
     type3Fonts: [],
+    missing: [],
     left: [],
     rgbLeft: [],
     warnings: [],
@@ -114,6 +115,20 @@ test('another format adds its own report, and a warning when text became pixels'
     { code: 'text-to-pixels', message: 'Transparency was flattened, and the text became pixels on page 2.' },
   ]);
   assert.equal(json.ok, true);
+});
+
+test('the files the page did not get are listed, with a warning, and a document with no ink has its own', () => {
+  const json = jsonReport({ report, exported: null, format: 'x4', files: ['/tmp/a.pdf'], exitCode: 0, missing: ['/tmp/photo.jpg'] });
+  assert.deepEqual(json.missing, ['/tmp/photo.jpg']);
+  assert.deepEqual(json.warnings, [{
+    code: 'missing-files',
+    message: 'The page asked for a file it did not get, so an image, a font or a style may be missing in print: /tmp/photo.jpg.',
+  }]);
+  assert.equal(json.ok, true);
+  const bare = { ...report, vectors: 0, neutrals: 0, tableHits: 0, images: 0, maxInk: 0, lowestPpi: null };
+  assert.deepEqual(jsonReport({ report: bare, exported: null, format: 'x4', files: ['/tmp/a.pdf'], exitCode: 0 }).warnings, [
+    { code: 'blank', message: 'No ink is printed on any page. Open the page in a browser to see whether it shows anything.' },
+  ]);
 });
 
 test('a failed run is an error with exit code 2', () => {

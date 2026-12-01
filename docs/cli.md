@@ -26,7 +26,9 @@ Warning: image 8 prints at 246 ppi, below 300.
 RGB left: none
 ```
 
-`--check` reports, in this order: the profile; the trim size and the bleed of the first page, in millimetres; how many colours and images were converted; the lowest resolution of any image at the size it is placed, in pixels per inch; the heaviest total ink; the warnings; what was left as it was; and how much RGB is left. There are three warnings. The stand-in profile is one. An image below 300 ppi is another, and the poster's photograph is one of those, because it is an example and not a commission. Type 3 fonts are the third: Chromium uses them for some fonts, colour emoji among them, and some printers refuse them. A warning is something to look at. Only RGB left sets the exit code.
+`--check` reports, in this order: the profile; the trim size and the bleed of the first page, in millimetres; how many colours and images were converted; the lowest resolution of any image at the size it is placed, in pixels per inch; the heaviest total ink; the warnings; what was left as it was; and how much RGB is left. There are five warnings. The stand-in profile is one. An image below 300 ppi is another, and the poster's photograph is one of those, because it is an example and not a commission. Type 3 fonts are the third: Chromium uses them for some fonts, colour emoji among them, and some printers refuse them. The fourth names every file the page asked for and did not get, such as an image that is not there: the page is printed all the same, with Chromium's broken-image mark in the hole. The fifth says that no page has any ink, which is what a page that failed to draw looks like. These last two are printed without `--check` as well, because the PDF looks finished either way. A warning is something to look at. Only RGB left sets the exit code.
+
+The output is never the page itself: `open-press page.html page.html` is refused, because the PDF would replace the page.
 
 The page size comes from the page's own CSS, `@page { size: ... }`, exactly. A page that names no size is printed on A5. See [Page size and bleed](#page-size-and-bleed).
 
@@ -51,7 +53,7 @@ open-press examples/poster.html examples/poster.pdf --bleed 3 --json
 ```json
 {
   "tool": "Marmalade Open Press",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "ok": true,
   "exitCode": 0,
   "format": "x4",
@@ -67,6 +69,7 @@ open-press examples/poster.html examples/poster.pdf --bleed 3 --json
   "maxInk": 223.53,
   "lowestPpi": { "ppi": 246.2, "image": 8, "page": 1 },
   "type3Fonts": [],
+  "missing": [],
   "left": [],
   "rgbLeft": [],
   "warnings": [
@@ -89,7 +92,8 @@ The tool prints it with one value per line; it is folded here to save paper. Mos
 | `exitCode` | The exit code of the run. |
 | `format`, `files` | The format, and the files written, as absolute paths. |
 | `rgbLeft` | What is still RGB, by name. Empty when all is well. |
-| `warnings` | Each warning as a `code` and a `message`. The codes are `stand-in-profile`, `low-resolution`, `type3-fonts` and `text-to-pixels`. |
+| `missing` | The files the page asked for and did not get, as paths or addresses. Empty when all arrived. |
+| `warnings` | Each warning as a `code` and a `message`. The codes are `stand-in-profile`, `blank`, `missing-files`, `low-resolution`, `type3-fonts` and `text-to-pixels`. |
 | `export` | For `x1a`, `x3` and `tiff`, the report of the export: the `engine` that drew the pages (`native` or `ghostscript`), `ghostscript` (its version when it did the work, otherwise `null`), transparency, and what was flattened. `null` for `x4`. |
 
 A run that fails prints `{ "tool": ..., "version": ..., "ok": false, "exitCode": 2, "error": "...", "code": "..." }`, so standard output is JSON either way. `error` is a sentence for a person. `code` is for a program: one of the [error codes](library.md#errors) when the tool explains the failure itself, and `null` when it has no code, so the field is always there. A script should read `code` and never match the words of `error`. [AI assistants](assistants.md) has the whole shape.
@@ -108,7 +112,7 @@ open-press poster.html poster.pdf --profile printer.icc --format x1a
 open-press poster.html poster.pdf --profile printer.icc --format x1a --engine ghostscript
 ```
 
-The environment variable `OPEN_PRESS_ENGINE` sets the engine for runs that give no `--engine`; the flag wins. A value that is neither `native` nor `ghostscript` is refused, in the flag and in the variable. `--engine` goes with `--format x1a`, `x3` or `tiff` only, as `--dpi` does: PDF/X-4 uses no engine.
+The environment variable `OPEN_PRESS_ENGINE` sets the engine for runs that give no `--engine`; the flag wins. A value that is neither `native` nor `ghostscript` is refused, in the flag and in the variable. The variable is read only when an engine is needed, so a run that writes PDF/X-4 does not look at it. `--engine` goes with `--format x1a`, `x3` or `tiff` only, as `--dpi` does: PDF/X-4 uses no engine.
 
 The tool never changes engine by itself. The two do not give the same pixels: see [Output formats](output-formats.md#the-two-engines).
 

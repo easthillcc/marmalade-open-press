@@ -99,6 +99,7 @@ open-press poster.html poster.pdf --profile printer.icc --bleed 3 --json --check
 | `maxInk` | The heaviest total ink met, in percent. |
 | `lowestPpi` | The image with the lowest resolution at its placed size, as `{ ppi, image, page }`, or `null` when no image is drawn. |
 | `type3Fonts` | The names of the Type 3 fonts. |
+| `missing` | The files the page asked for and did not get, as paths or addresses. Empty when all arrived. |
 | `left` | Everything left as it was. Each item has `what` and `rgb`. |
 | `rgbLeft` | The `what` of every item that is still RGB. Empty when all is well. |
 | `warnings` | A list of `{ code, message }`. A warning never changes `ok` or the exit code. |
@@ -111,6 +112,8 @@ The warning codes do not change from one version to the next. The messages may b
 | Code | Meaning |
 |---|---|
 | `stand-in-profile` | No profile was given. The file is a trial, not for press. |
+| `blank` | No page has any ink. The page probably failed to draw. |
+| `missing-files` | The page asked for files it did not get, listed in `missing`. An image, a font or a style may be missing in print. |
 | `low-resolution` | An image prints below 300 ppi at the size it is placed. |
 | `type3-fonts` | The file has Type 3 fonts, which some printers refuse. |
 | `text-to-pixels` | With `x1a` or `x3`, a page that uses transparency became one picture, text included. |
@@ -120,7 +123,7 @@ A run that fails prints a shorter object, with exit code 2:
 ```json
 {
   "tool": "Marmalade Open Press",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "ok": false,
   "exitCode": 2,
   "error": "Cannot read no-such-page.html.",

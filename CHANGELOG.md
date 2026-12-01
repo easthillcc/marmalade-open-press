@@ -2,6 +2,19 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
+## 1.4.0
+
+Found by installing 1.3.0 from npm as a stranger would, and printing hostile pages with both engines.
+
+- The output can no longer be the page itself. `open-press page.html page.html` wrote the PDF over the HTML and said all was well; it is now refused before anything is drawn (exit code 2, `INVALID_OPTION`), through a link too, and in the MCP tool.
+- PDF/X-1a and PDF/X-3: one `mix-blend-mode` no longer flattens the whole document. Chromium then wraps the later pages in transparency groups that change nothing, and both engines took those pages for transparency: their text became pixels although nothing on them was transparent. A group with no colour space of its own, not a knockout group, on a page with no opacity, blend mode or soft mask, is no longer counted: `findTransparency` and the report leave it out, the native engine keeps the page as it was, and Ghostscript is given the page without the group so that it does the same. This changes the output of such documents: pages that were one image keep their text and vectors. Pages that paint with transparency are flattened as before.
+- A file the page asks for and does not get is reported. A missing image was printed as Chromium's broken-image mark with no word about it. There is a new warning, `missing-files`, that names each address; it is printed without `--check` too. The JSON report gains `missing`, the list of addresses, and `render` gains the option `onMissing`.
+- A document with no ink on any page gets the warning `blank`, also without `--check`. A page that fails to draw (an unclosed `<title>` is enough) used to give a white PDF and no word.
+- A size on `@page :first` or on a named page is kept, as the docs said. The A5 that a page without a size is printed on was added as the last rule, and Chromium lets the last rule win, so it replaced those sizes. It is now added first. A rule that sets only the orientation still gets the size and the bleed.
+- `convert` refuses a PDF that already names a PDF/X output profile (`INVALID_PDF`). A second pass found nothing to convert and still replaced the output profile and the trim box, so a file made with the printer's profile and a bleed came back labelled with the stand-in and no bleed.
+- The message for a missing Ghostscript no longer says that x1a, x3 and tiff need it: only the engine `ghostscript` does.
+- The docs are in the npm package, so the links of the README work in `node_modules` as well.
+
 ## 1.3.0
 
 PDF/X-1a, PDF/X-3 and TIFF without Ghostscript. This changes what these three formats come out as, so read on before you send one to a printer who has seen the old ones.

@@ -55,6 +55,8 @@ With `--json`, standard output is one JSON object and everything else goes to th
 ## Fix what it reports
 
 - `stand-in-profile`: ask for the printer's ICC profile and run again with `--profile`. Never call the file ready for press without it.
+- `missing-files`: the page asked for files it did not get, listed in `missing`. An image prints as a broken-image mark, a font as a fallback. Mend the path or the address and run again. Never call the file ready with this warning.
+- `blank`: no page has any ink. The page failed to draw: check that the HTML is whole (an unclosed `<title>` or `<style>` swallows the page) and run again.
 - `low-resolution`: the image has too few pixels for its printed size. It needs its printed width in millimetres, divided by 25.4, times 300, in pixels: 1181 for 100 mm. Use a larger original or place it smaller.
 - No bleed, or the wrong size: make the CSS page the trim size plus the bleed on every side (A5 with 3 mm is `154mm 216mm`), let backgrounds reach the page edge, keep text inside the trim, and pass `--bleed 3`. A page with no `@page` size needs only `--bleed 3`.
 - `text-to-pixels`: with `x1a` or `x3`, a page that uses transparency became one picture, text included. Send `x4` if the printer takes it. Otherwise remove `opacity`, `rgba()`, shadows and blend modes from that page, or add `--dpi 600`.

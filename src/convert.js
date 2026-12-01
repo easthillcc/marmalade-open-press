@@ -72,6 +72,19 @@ export async function convert(pdfBytes, options = {}) {
 }
 
 /**
+ * @param {PDFDocument} doc
+ * @returns {boolean}  True when the PDF has a PDF/X output intent, as every PDF that convert wrote has.
+ */
+function namesPdfXIntent(doc) {
+  const intents = doc.catalog.lookup(PDFName.of('OutputIntents'));
+  if (!(intents instanceof PDFArray)) return false;
+  return intents.asArray().some((item) => {
+    const intent = doc.context.lookup(item);
+    return intent instanceof PDFDict && intent.lookup(PDFName.of('S')) === PDFName.of('GTS_PDFX');
+  });
+}
+
+/**
  * The steps of convert, once the profile is open.
  * @param {Uint8Array} pdfBytes
  * @param {import('./profile.js').Profile} profile
@@ -87,6 +100,10 @@ async function convertWith(pdfBytes, profile, { underlay, bleed, table }) {
   // Keeping the file's own title and dates is why updateMetadata is off.
   const doc = await PDFDocument.load(pdfBytes, { updateMetadata: false });
   const { context } = doc;
+  // A second pass would find no RGB to convert, and would still replace the output profile and the trim box.
+  if (namesPdfXIntent(doc)) {
+    throw new OpenPressError(ERROR_CODES.INVALID_PDF, 'This PDF already names a PDF/X output profile, so it is already converted. Give convert the RGB PDF; for another format, give this one to exportAs.');
+  }
   const report = {
     profile: intentProfile.description,
     standIn: profile.standIn,

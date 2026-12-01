@@ -33,6 +33,9 @@ The package is ES modules, for Node 22 or later. TypeScript declarations ship wi
 | `timeout` | milliseconds to wait for the page to load. `0` means no limit. | `30000` |
 | `waitUntil` | when the page counts as loaded: `'load'`, `'domcontentloaded'` or `'networkidle'`. | `'networkidle'`, so images and web fonts have arrived before the page is printed |
 | `browser` | a Playwright `Browser` that you launched. See below. | `render` launches its own Chromium and closes it |
+| `onMissing` | a function called with the address of each file the page asks for and does not get: an image, a stylesheet, a font or a script that is not there, or that its server refuses. Each address is told once. | nothing is told |
+
+A page that asks for a file it does not get is printed all the same, with Chromium's broken-image mark or a fallback font in its place, and `render` does not fail. `onMissing` is the only sign of it; the command line turns it into the warning `missing-files`.
 
 A page that does not finish loading within the timeout fails with the code `PAGE_TIMEOUT`. To fix it, raise `timeout`, or use `waitUntil: 'load'`, which does not wait for the network to go quiet. The error message does not say this, because the command line and the MCP tool have no such option.
 
@@ -153,7 +156,7 @@ The `report` of `exportAs` has these fields:
 
 ## `findTransparency`
 
-`findTransparency(pdfBytes)` returns the same `transparency` list for any PDF, with no engine at work. It is the question to ask before choosing a format.
+`findTransparency(pdfBytes)` returns the same `transparency` list for any PDF, with no engine at work. It is the question to ask before choosing a format. A transparency group that changes nothing is left out: one with no colour space of its own, not a knockout group, on a page with no opacity, blend mode or soft mask. Chromium writes such groups on pages that paint with no transparency at all.
 
 ## Errors
 
@@ -184,7 +187,7 @@ try {
 | `GHOSTSCRIPT_FAILED` | Ghostscript is there but did not do its work: a broken install, or a run that failed. |
 | `INVALID_PROFILE` | The ICC profile cannot be read, is not a CMYK profile, or is not given as a path or as bytes. |
 | `INVALID_COLOUR_TABLE` | The colour table is missing, is not valid JSON, or has an entry that is not valid. |
-| `INVALID_PDF` | The PDF given to `exportAs` is not one that `convert` wrote. |
+| `INVALID_PDF` | The PDF given to `exportAs` is not one that `convert` wrote, or the PDF given to `convert` already names a PDF/X output profile: it is converted already. |
 | `OUTSIDE_ROOT` | A path asked for by the MCP server is outside the folder it is confined to (`OPEN_PRESS_ROOT`). See [AI assistants](assistants.md#confine-the-server-to-a-folder). |
 | `RASTER_UNSUPPORTED` | The native engine does not draw something in the PDF. The message names it and its page. Nothing is written; the engine `ghostscript` is the way out. |
 | `OUTPUT_NOT_WRITTEN` | The command line cannot write the output, because its folder does not exist. |
