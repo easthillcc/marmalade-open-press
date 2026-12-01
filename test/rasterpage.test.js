@@ -100,6 +100,19 @@ test('a slanted line thinner than a pixel is one pixel a row, as in Ghostscript,
   assert.ok(inkedPerRow(wide, 38) >= 3, 'a line of three pixels is not thinned');
 });
 
+test('a line adjusted to the grid is centred on the pixel edge it is a hair short of, as Ghostscript holds it to 1/256 of a pixel', async () => {
+  // The line at x = 500 is at 49.99997 on the device: that is 50 at 1/256, and the line of seven pixels is from 47 to 53.
+  const page = await drawOne('0.09999994 0 0 1 0 0 cm 0 0 0 1 K 62.5 w 500 5 m 500 50 l S');
+  const columns = [...Array(100).keys()].filter((x) => page.inksAt(x, 30)[3] === 255);
+  assert.deepEqual([columns[0], columns.at(-1)], [47, 53]);
+});
+
+test('a line that leans by less than 1/256 of a pixel is straight, and is adjusted to the grid', async () => {
+  const page = await drawOne('0 0 0 1 K 6.25 w 20 5 m 20.001 50 l S');
+  const columns = [...Array(60).keys()].filter((x) => page.inksAt(x, 30)[3] === 255);
+  assert.deepEqual([columns[0], columns.at(-1)], [17, 23]);
+});
+
 test('an axial gradient goes from its first colour to its last along its axis, and paints past its ends only when extended', async () => {
   const shading = (extend) => ({ Shading: { Sh0: { ShadingType: 2, ColorSpace: 'DeviceCMYK', Coords: [36, 0, 108, 0], Function: { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0, 0, 1], N: 1 }, Extend: extend } } });
   const page = await drawOne('/Sh0 sh', shading([false, true]));

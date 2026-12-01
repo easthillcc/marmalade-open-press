@@ -840,19 +840,24 @@ export function adjustedThickness(thickness) {
 export function snapStrokeBody(corners, adjust = true) {
   const xs = [corners[0], corners[2], corners[4], corners[6]];
   const ys = [corners[1], corners[3], corners[5], corners[7]];
-  const horizontal = ys[0] === ys[1] && ys[2] === ys[3];
-  const vertical = xs[0] === xs[1] && xs[2] === xs[3];
+  // Ghostscript holds points in 1/256 of a pixel: an edge that leans by less than that is straight.
+  const level = (a, b) => Math.round(a * 256) === Math.round(b * 256);
+  const horizontal = level(ys[0], ys[1]) && level(ys[2], ys[3]);
+  const vertical = level(xs[0], xs[1]) && level(xs[2], xs[3]);
   if (!horizontal && !vertical) return corners;
   const across = horizontal ? ys : xs;
   const low = Math.min(...across);
   const high = Math.max(...across);
   if (!(high > low) || (!adjust && high - low >= 1)) return corners;
-  const centre = (low + high) / 2;
+  // Ghostscript holds the centre in 1/256 of a pixel too: a line meant to be centred on a pixel edge is, whatever the matrix rounds to.
+  const centre = Math.round(((low + high) / 2) * 256) / 256;
   const thickness = adjustedThickness(high - low);
   const snappedLow = Math.floor(centre - thickness / 2 + 0.5);
   const snappedHigh = snappedLow + thickness;
   const snapped = corners.slice();
-  for (let i = horizontal ? 1 : 0; i < 8; i += 2) snapped[i] = snapped[i] === low ? snappedLow : snappedHigh;
+  // The first two corners are one long edge and the last two the other; the edge with the lower coordinates goes to the lower pixel edge.
+  const firstIsLow = across[0] + across[1] < across[2] + across[3];
+  for (let i = horizontal ? 1 : 0; i < 8; i += 2) snapped[i] = (i < 4) === firstIsLow ? snappedLow : snappedHigh;
   return snapped;
 }
 
