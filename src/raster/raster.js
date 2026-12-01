@@ -203,6 +203,10 @@ function luminosityOf(ink) {
   return 0.3 * red + 0.59 * green + 0.11 * blue;
 }
 
+/** The sizes, in pixels per em, between which glyphs are fitted to the grid; outside them the exact outline is drawn. */
+const MIN_HINTED_SIZE = 4;
+const MAX_HINTED_SIZE = 1000;
+
 /** Draws one page. Make one, then ask for the rows wanted. */
 export class Renderer {
   /**
@@ -253,6 +257,8 @@ export class Renderer {
     this.environment = { context: this.context, fail: (feature) => this.fail(feature) };
     /** The outlines of the text shown with a clipping render mode, until ET makes them the clip. @type {Polygon[] | null} */
     this.textClip = null;
+    /** Why each font that could not be fitted to the grid is drawn from its exact outline. @type {string[]} */
+    this.hintingFallbacks = [];
     /** True inside a Type 3 glyph that gives no colour of its own (d1): its colour operators are ignored. */
     this.colourLocked = false;
     /** True while a Type 3 glyph is drawn: its shapes are text, and are smoothed. */
@@ -1350,38 +1356,34 @@ export class Renderer {
   }
 
   /**
-   * The outline of a glyph fitted to the pixel grid by the font's own instructions.
+   * The outline of a glyph fitted to the pixel grid by the font's own instructions, as Ghostscript draws it: the font is
+   * set to a size in whole pixels per em (when its header says so; otherwise to the exact size), the glyph is fitted at
+   * that size, and the result is put on a whole pixel. The glyph may be turned or mirrored, but not stretched or sheared.
    * @param {{outlines: TrueType, hinter?: Hinter, hintingBroken?: string}} font
    * @param {number} glyph
    * @param {Matrix} glyphMatrix  Glyph space, at a font size of 1, to device pixels.
    * @returns {{path: import('./geom.js').PathSegment[], matrix: Matrix} | null} The path in pixels and the matrix that places it,
-   *   or null when the glyph is drawn from its exact outline: the font has no usable instructions, or the text is turned, mirrored or stretched.
+   *   or null when the glyph is drawn from its exact outline: the font has no usable instructions, or the text is stretched.
    */
   hintedGlyph(font, glyph, glyphMatrix) {
-    const exp = EXPERIMENT;
     const [a, b, c, d, e, f] = glyphMatrix;
-    if (exp.mode === 'off' || font.hintingBroken || Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6 || a <= 0 || d >= 0 || Math.abs(a + d) > 0.01 * a) return null;
+    const size = Math.hypot(a, b);
+    if (font.hintingBroken || !(size >= MIN_HINTED_SIZE && size <= MAX_HINTED_SIZE) || Math.abs(size - Math.hypot(c, d)) > 0.01 * size) return null;
+    // The size is taken in 26.6 fixed point, so that 40.4997 pixels per em is 40.5.
+    const sized = Math.round(size * 64) / 64;
     let contours;
-    const flagged = (font.outlines.bytes.readUInt16BE(font.outlines.tables.head + 16) & 8) !== 0;
-    // The size is taken in 26.6 fixed point, so that 40.4997 pixels per em is 40.5 and rounds up.
-    const quantised = Math.round(a * 64) / 64;
-    const ppem = exp.mode === 'exact' ? quantised : flagged ? Math.round(quantised) : quantised;
     try {
-      font.hinter ??= new Hinter(font.outlines, exp);
-      contours = font.hinter.hintedContours(glyph, ppem);
+      font.hinter ??= new Hinter(font.outlines);
+      contours = font.hinter.hintedContours(glyph, font.hinter.forcesWholePixels ? Math.round(sized) : sized);
     } catch (error) {
       if (!(error instanceof HintingUnsupported)) throw error;
       font.hintingBroken = error.message;
+      this.hintingFallbacks.push(error.message);
       return null;
     }
     if (!contours) return null;
-    let ox = e;
-    let oy = f;
-    if (exp.origin === 'int') { ox = Math.floor(ox + (exp.tx ?? 0.5)); oy = Math.floor(oy + (exp.ty ?? 0.5)); } else if (exp.origin === 'q4') { ox = Math.round(ox * 4) / 4; oy = Math.round(oy * 4) / 4; }
-    ox += exp.dx;
-    oy += exp.dy;
-    const k = exp.k1 ? 1 : a / ppem;
-    return { path: pathOfContours(contours), matrix: [k, 0, 0, -k, ox, oy] };
+    // The fitted outline is in pixels and is not scaled back to the exact size.
+    return { path: pathOfContours(contours), matrix: [a / size, b / size, c / size, d / size, Math.round(e), Math.round(f)] };
   }
 
   /**
@@ -1396,25 +1398,26 @@ export class Renderer {
     const { renderMode } = state;
     if (font.kind === 'truetype') {
       const glyph = font.glyphOfCode ? (font.glyphOfCode[code * 2] << 8) | font.glyphOfCode[code * 2 + 1] : code;
-      const hinted = this.hintedGlyph(font, glyph, glyphMatrix);
-      const path = hinted ? hinted.path : font.outlines.outline(glyph);
-      if (!path.length) return;
       // The render modes (9.3.6): 0 fill, 1 stroke, 2 both, 3 neither, and 4 to 7 the same with the glyph added to the clip.
       const fills = renderMode === 0 || renderMode === 2 || renderMode === 4 || renderMode === 6;
       const strokes = renderMode === 1 || renderMode === 2 || renderMode === 5 || renderMode === 6;
       const clips = renderMode >= 4;
-      // A hinted outline is already in pixels, and is placed by a matrix of its own.
       const fromFontUnits = [1 / font.outlines.unitsPerEm, 0, 0, 1 / font.outlines.unitsPerEm, 0, 0];
-      const toDevice = hinted ? hinted.matrix : multiply(fromFontUnits, glyphMatrix);
-      if (fills || clips) {
-        const polygons = flatten(path, toDevice);
-        if (fills) this.paintPolygons(polygons, false, state.fill, 'coverage');
-        if (clips) (this.textClip ??= []).push(...polygons);
+      const toDevice = multiply(fromFontUnits, glyphMatrix);
+      if (fills) {
+        // Only the ink is fitted to the grid; a stroke and a clip follow the exact outline.
+        const hinted = this.hintedGlyph(font, glyph, glyphMatrix);
+        const path = hinted ? hinted.path : font.outlines.outline(glyph);
+        if (path.length) this.paintPolygons(flatten(path, hinted ? hinted.matrix : toDevice), false, state.fill, 'coverage');
       }
-      if (strokes) {
-        // The line width and the dashes are sizes in user space: the glyph is taken there, and its stroke through the matrix of the state.
-        const toUser = hinted ? multiply(hinted.matrix, invert(state.matrix)) : multiply(multiply(fromFontUnits, [state.fontSize * state.horizontalScale, 0, 0, state.fontSize, 0, state.rise]), textMatrix);
-        this.paintPolygons(this.strokeOutline(flatten(path, toUser), state.matrix), false, state.stroke, 'touch', state.strokeAlpha);
+      if (clips || strokes) {
+        const path = font.outlines.outline(glyph);
+        if (clips) (this.textClip ??= []).push(...flatten(path, toDevice));
+        if (strokes) {
+          // The line width and the dashes are sizes in user space: the glyph is taken there, and its stroke through the matrix of the state.
+          const toUser = multiply(multiply(fromFontUnits, [state.fontSize * state.horizontalScale, 0, 0, state.fontSize, 0, state.rise]), textMatrix);
+          this.paintPolygons(this.strokeOutline(flatten(path, toUser), state.matrix), false, state.stroke, 'touch', state.strokeAlpha);
+        }
       }
       return;
     }
@@ -1461,8 +1464,6 @@ export class Renderer {
     return new GlyphCells(grid);
   }
 }
-
-export const EXPERIMENT = { mode: 'flag', origin: 'int', k1: true, fill: 'coverage', dx: 0, dy: 0, ...JSON.parse(process.env.HINT || '{}') };
 
 /**
  * @param {SoftMask} softMask

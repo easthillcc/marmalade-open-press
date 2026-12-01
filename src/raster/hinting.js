@@ -24,6 +24,8 @@ const STEP_BUDGET = 400000;
 /** How deep calls may nest. */
 const CALL_DEPTH = 64;
 const MAX_COMPOSITE_DEPTH = 6;
+/** How many sizes of one font are kept. */
+const MAX_SIZES = 64;
 
 /** Which table of code is running. */
 const FONT_PROGRAM = 1;
@@ -35,17 +37,6 @@ const ARGS_ARE_OFFSETS = 2;
 const ROUND_OFFSETS_TO_GRID = 4;
 const SCALED_COMPONENT_OFFSET = 0x800;
 const UNSCALED_COMPONENT_OFFSET = 0x1000;
-
-/**
- * Choices that decide how a program is run where fonts and the specification leave room. They exist so that the
- * choice can be measured against Ghostscript; the defaults are the ones that matched.
- * @typedef {object} HintingOptions
- * @property {number} version  The version of the interpreter that GETINFO says.
- * @property {boolean} grayscale  Whether GETINFO says the output is grey scale.
- * @property {boolean} ignoreX  Whether moves along x are dropped, as the newer interpreters do.
- */
-/** @type {HintingOptions} */
-export const DEFAULT_OPTIONS = { version: 35, grayscale: false, ignoreX: false };
 
 /**
  * @param {number} a
@@ -166,11 +157,11 @@ class SizeState {
 export class Hinter {
   /**
    * @param {TrueType} font
-   * @param {Partial<HintingOptions>} [options]
    */
-  constructor(font, options = {}) {
+  constructor(font) {
     this.font = font;
-    this.options = { ...DEFAULT_OPTIONS, ...options };
+    /** True when the font's header asks for whole pixels per em: it is then fitted at a size rounded to a whole number. */
+    this.forcesWholePixels = (font.bytes.readUInt16BE(font.tables.head + 16) & 8) !== 0;
     const { bytes, tables, tableLengths } = font;
     const slice = (tag) => (tables[tag] === undefined ? Buffer.alloc(0) : bytes.subarray(tables[tag], tables[tag] + tableLengths[tag]));
     this.fontProgram = slice('fpgm');
@@ -245,6 +236,8 @@ export class Hinter {
     const cvt = this.cvtUnits.map((value) => Math.round(value * scale));
     const twilight = new Zone(this.twilightCount);
     size = new SizeState(cvt, new Array(this.storageCount).fill(0), twilight, new GraphicsState());
+    // Sizes come and go with the text on a page; a font that is drawn at very many of them starts again.
+    if (this.sizes.size >= MAX_SIZES) this.sizes.clear();
     this.sizes.set(pixelsPerEm, size);
     this.ppem = ppem;
     this.scale = scale;
@@ -369,7 +362,7 @@ export class Hinter {
    */
   move(zone, index, distance) {
     const { gs } = this;
-    if (gs.freedomX !== 0 && !this.options.ignoreX) {
+    if (gs.freedomX !== 0) {
       zone.curX[index] += mulDiv(distance, gs.freedomX, this.freedomDotProjection);
       zone.touched[index] |= 1;
     }
@@ -389,7 +382,7 @@ export class Hinter {
    */
   moveBy(zone, index, dx, dy, touch) {
     const { gs } = this;
-    if (gs.freedomX !== 0 && !this.options.ignoreX) {
+    if (gs.freedomX !== 0) {
       zone.curX[index] += dx;
       if (touch) zone.touched[index] |= 1;
     }
@@ -861,8 +854,8 @@ export class Hinter {
   /** @param {number} selector @returns {number} What GETINFO says. */
   getInfo(selector) {
     let result = 0;
-    if (selector & 1) result |= this.options.version;
-    if (selector & 32 && this.options.grayscale) result |= 1 << 12;
+    // Bit 0 asks for the version of the interpreter: this one says 35, the version that grid-fits in both directions.
+    if (selector & 1) result |= 35;
     return result;
   }
 
@@ -1137,7 +1130,7 @@ export class Hinter {
     zone.orgX.set(zone.curX);
     zone.orgY.set(zone.curY);
     if (raw.instructions.length > 0 && !size.unhinted && !(size.state.instructControl & 1)) this.runGlyphProgram(raw.instructions, zone, size);
-    return { x: zone.curX.subarray(0, count), y: zone.curY.subarray(0, count), on: zone.on.subarray(0, count), ends: zone.ends, shift: this.options.noShift ? 0 : zone.curX[count] };
+    return { x: zone.curX.subarray(0, count), y: zone.curY.subarray(0, count), on: zone.on.subarray(0, count), ends: zone.ends, shift: zone.curX[count] };
   }
 
   /**
