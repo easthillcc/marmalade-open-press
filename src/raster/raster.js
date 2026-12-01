@@ -190,7 +190,7 @@ function initialState(matrix) {
     fill: { ink: [0, 0, 0, 255], space: null, pattern: null },
     stroke: { ink: [0, 0, 0, 255], space: null, pattern: null },
     lineWidth: 1,
-    strokeAdjust: false,
+    strokeAdjust: true,
     cap: 0,
     join: 0,
     miter: 10,

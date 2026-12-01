@@ -72,12 +72,21 @@ test('a stroke is painted with the alpha of strokes and a fill with the alpha of
 });
 
 test('a dashed line from the content stream, and a line width and a cap from a graphics state', async () => {
-  const page = await drawOne('0 0 0 1 K 4 w [8 8] 0 d 0 36 m 144 36 l S /G0 gs 20 10 m 40 10 l S', { ExtGState: { G0: { LW: 6, LC: 2, D: [[], 0] } } });
+  // Stroke adjustment is off, so that the lines have the widths they are given (Ghostscript has it on unless a page turns it off).
+  const page = await drawOne('/G1 gs 0 0 0 1 K 4 w [8 8] 0 d 0 36 m 144 36 l S /G0 gs 20 10 m 40 10 l S', { ExtGState: { G1: { SA: false }, G0: { LW: 6, LC: 2, D: [[], 0] } } });
   assert.deepEqual([page.inksAt(4, 36), page.inksAt(12, 36), page.inksAt(20, 36)].map((inks) => inks[3]), [255, 0, 255]);
   assert.deepEqual([page.inksAt(4, 33)[3], page.inksAt(4, 34)[3], page.inksAt(4, 37)[3], page.inksAt(4, 38)[3]], [0, 255, 255, 0]);
   // The second line is solid, 6 wide, and its square caps reach 3 points past each end.
   assert.deepEqual([16, 17, 30, 42, 43].map((x) => page.inksAt(x, 61)[3]), [0, 255, 255, 255, 0]);
   assert.deepEqual([58, 59, 64, 65].map((y) => page.inksAt(30, y)[3]), [0, 255, 255, 0]);
+});
+
+test('a page that does not say otherwise has stroke adjustment on, as in Ghostscript: a straight line is its width rounded plus one pixel', async () => {
+  const columns = (page) => [...Array(60).keys()].filter((x) => page.inksAt(x, 30)[3] === 255);
+  const on = await drawOne('0 0 0 1 K 12 w 20 5 m 20 50 l S');
+  const off = await drawOne('/G0 gs 0 0 0 1 K 12 w 20 5 m 20 50 l S', { ExtGState: { G0: { SA: false } } });
+  assert.deepEqual([columns(on)[0], columns(on).at(-1)], [14, 26]);
+  assert.deepEqual([columns(off)[0], columns(off).at(-1)], [14, 25]);
 });
 
 test('an axial gradient goes from its first colour to its last along its axis, and paints past its ends only when extended', async () => {
