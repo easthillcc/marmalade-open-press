@@ -14,7 +14,7 @@ import { PDFContext, PDFRawStream } from 'pdf-lib';
 import sharp from 'sharp';
 import { BLEND_MODES, blendCmyk } from '../src/raster/blend.js';
 import { RasterError } from '../src/raster/error.js';
-import { coverPolygons, coverSpan, fillPolygons, fillPolygonsFine, flatten, snapStrokeBody, strokePolygons, touchSpan } from '../src/raster/geom.js';
+import { adjustedThickness, coverPolygons, coverSpan, fillPolygons, fillPolygonsFine, flatten, snapStrokeBody, strokePolygons, touchSpan } from '../src/raster/geom.js';
 import { decodeJpeg } from '../src/raster/jpeg.js';
 import { parseContent } from '../src/raster/lexer.js';
 import { makeFunction } from '../src/raster/pdffn.js';
@@ -218,6 +218,25 @@ test('stroke adjustment puts the long edges of a straight body on pixel edges, a
   const rows = (polygons) => [Math.min(...polygons[0].points.filter((_, i) => i % 2 === 1)), Math.max(...polygons[0].points.filter((_, i) => i % 2 === 1))];
   assert.deepEqual(rows(strokePolygons(path, [1, 0, 0, 1, 0, 0], { ...line, adjust: true })), [453, 457]);
   assert.deepEqual(rows(strokePolygons(path, [1, 0, 0, 1, 0, 0], line)), [452.9475, 456.0725]);
+});
+
+test('an adjusted line is the width rounded plus one pixel thick, and a line thinner than a pixel is one pixel, as Ghostscript draws them', () => {
+  // Measured on Ghostscript for widths from 0.1 to 12 pixels: the thickness changes at 1, 1.5, 2.5, 3.5 and so on.
+  const measured = [[0.2, 1], [0.99, 1], [1, 2], [1.49, 2], [1.5, 3], [1.5625, 3], [2, 3], [2.49, 3], [2.5, 4], [3.125, 4], [4, 5], [6.25, 7], [9.375, 10]];
+  for (const [width, pixels] of measured) assert.equal(adjustedThickness(width), pixels, `${width}`);
+  // The centre decides where they lie: an even thickness has a pixel edge at the nearest whole number to the centre, an odd one is centred on the pixel.
+  const rows = (centre, width) => { const [, low, , , , high] = snapStrokeBody([0, centre - width / 2, 9, centre - width / 2, 9, centre + width / 2, 0, centre + width / 2]); return [low, high]; };
+  assert.deepEqual(rows(10.3, 1), [9, 11]);
+  assert.deepEqual(rows(10.5, 1), [10, 12]);
+  assert.deepEqual(rows(10.9, 2), [9, 12]);
+  assert.deepEqual(rows(10.0, 2), [9, 12]);
+  assert.deepEqual(rows(10.49, 3), [8, 12]);
+  assert.deepEqual(rows(10.5, 3), [9, 13]);
+  assert.deepEqual(rows(10.95, 0.2), [10, 11]);
+  // Without stroke adjustment only a body thinner than a pixel is moved.
+  assert.deepEqual(snapStrokeBody([0, 9.8, 9, 9.8, 9, 10.2, 0, 10.2], false), [0, 10, 9, 10, 9, 11, 0, 11]);
+  const thick = [0, 9.2, 9, 9.2, 9, 10.7, 0, 10.7];
+  assert.equal(snapStrokeBody(thick, false), thick);
 });
 
 test('a turn to the other side puts the join on the other side', () => {

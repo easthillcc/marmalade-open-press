@@ -516,7 +516,7 @@ export class Renderer {
       this.glyphCells.add(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.clipBox());
       return;
     }
-    this.paintPolygons(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.state.stroke, 'touch', this.state.strokeAlpha);
+    this.paintPolygons(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.state.stroke, 'cover', this.state.strokeAlpha);
   }
 
   /**
