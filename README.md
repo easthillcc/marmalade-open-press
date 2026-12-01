@@ -2,7 +2,7 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family), is a Node.js tool that turns an HTML page into a print-ready CMYK PDF/X-4, with K-only greys and clean blacks on the black plate alone.
 
-It prints the page with Chromium, converts every colour and image through your printer's ICC profile, and keeps grey and black text on the black plate, with a little cyan, magenta and yellow underneath if you ask for it. With Ghostscript installed it also writes PDF/X-1a, PDF/X-3 and CMYK TIFF pages, for printers who ask for something older.
+It prints the page with Chromium, converts every colour and image through your printer's ICC profile, and keeps grey and black text on the black plate, with a little cyan, magenta and yellow underneath if you ask for it. It also writes PDF/X-1a, PDF/X-3 and CMYK TIFF pages, with nothing more to install, for printers who ask for something older.
 
 [![test](https://github.com/easthillcc/marmalade-open-press/actions/workflows/test.yml/badge.svg)](https://github.com/easthillcc/marmalade-open-press/actions/workflows/test.yml)
 
@@ -43,6 +43,8 @@ npx playwright install chromium
 ```
 
 From the clone, run it as `npx open-press` or `node bin/open-press.js`. The examples below write `open-press` for short.
+
+Nothing else is needed, for any format. Ghostscript is optional: `--engine ghostscript` makes PDF/X-1a, PDF/X-3 and TIFF with it, as versions up to 1.2.0 did.
 
 There is also a Dockerfile, for a Chromium and a Ghostscript that are the same every time. The image is built from the repository, not published to a registry: see [Docker](docs/docker.md).
 
@@ -110,8 +112,9 @@ open-press <input.html|url> <output.pdf> [options]
 | `--underlay <c,m,y>` | Percentages of cyan, magenta and yellow kept under every grey and black, such as `3,2,2`. Default `0,0,0`. |
 | `--colours <file.json\|classic>` | A colour table, from a JSON file or a preset name. See [Colour](docs/colour.md#the-colour-table). |
 | `--bleed <mm>` | Bleed on every side. Sets the TrimBox. A page that names its own size already includes it; a page that names none is printed on A5 plus the bleed. Default `0`. See [Page size and bleed](docs/cli.md#page-size-and-bleed). |
-| `--format <x4\|x1a\|x3\|tiff>` | The output format. Default `x4`. The others need Ghostscript. See [Output formats](#output-formats). |
+| `--format <x4\|x1a\|x3\|tiff>` | The output format. Default `x4`. See [Output formats](#output-formats). |
 | `--dpi <n>` | With `--format tiff`, the resolution of the pages. With `x1a` and `x3`, the resolution of a page that had to be flattened. Default `300`. |
+| `--engine <native\|ghostscript>` | What makes `x1a`, `x3` and `tiff`. Default `native`, which needs nothing else. `ghostscript` needs Ghostscript installed. See [The engine](docs/cli.md#the-engine). |
 | `--check` | Prints a report: what was converted, the trim size and the bleed, the lowest image resolution, and warnings. See [What `--check` prints](docs/cli.md#what---check-prints). |
 | `--json` | Prints the whole report as one JSON object on standard output. See [The report as JSON](#the-report-as-json). |
 | `--version` | Prints the version. |
@@ -121,7 +124,7 @@ Exit codes:
 
 - `0`: done.
 - `1`: with `--check`, RGB is left in the file.
-- `2`: wrong usage, the conversion failed, Chromium is not installed, or the format needs Ghostscript and it is not installed.
+- `2`: wrong usage, the conversion failed, Chromium is not installed, the native engine refuses something in the page (the line says what, on which page, and to run again with `--engine ghostscript`), or `--engine ghostscript` was given and Ghostscript is not installed.
 
 Warnings never change the exit code.
 
@@ -135,12 +138,12 @@ PDF/X-4 is the house dish, and most printers now eat it without complaint. Some 
 
 | Format | What comes out |
 |---|---|
-| `x4` | PDF/X-4, in PDF 1.6. The default, and the only one that needs nothing else installed. |
+| `x4` | PDF/X-4, in PDF 1.6. The default. |
 | `x1a` | PDF/X-1a:2001, in PDF 1.3. CMYK only, no transparency. |
 | `x3` | PDF/X-3:2002, in PDF 1.3. No transparency. |
-| `tiff` | One CMYK TIFF per page, 8 bits per ink, LZW compressed, with the output profile inside. |
+| `tiff` | One CMYK TIFF per page, 8 bits per ink, compressed, with the output profile inside. |
 
-The three that are not `x4` are cooked by Ghostscript, a separate program that you install yourself. **For `x1a` and `x3`, a page that uses transparency anywhere (an `opacity`, a `box-shadow`, an `rgba()` colour) becomes one picture of itself, text included.** Send PDF/X-4 if the printer takes it. [Output formats](docs/output-formats.md) has how to install Ghostscript, what flattening costs and the order of preference.
+The three that are not `x4` are cooked from the PDF/X-4 by the tool's own engine, with nothing else to install. It draws what Chromium prints, and refuses, by name and page, a PDF feature it does not know; `--engine ghostscript` then cooks the same formats with Ghostscript, a separate program that you install yourself. The two engines keep the same inks and do not give the same pixels. **For `x1a` and `x3`, a page that uses transparency anywhere (an `opacity`, a `box-shadow`, an `rgba()` colour) becomes one picture of itself, text included.** Send PDF/X-4 if the printer takes it. [Output formats](docs/output-formats.md) has the two engines, how to install Ghostscript, what flattening costs and the order of preference.
 
 ## Library
 
@@ -161,8 +164,8 @@ const { pdf, report } = await convert(rgb, {
 
 - `render(input, options)` takes an HTML file path, a URL or markup, and returns an RGB PDF drawn by Chromium at the exact page size.
 - `convert(pdfBytes, options)` takes any RGB PDF and returns `{ pdf, report }`. The `profile` is a path or the profile's bytes.
-- `exportAs(pdf, format, options)` writes the PDF/X-4 as PDF/X-1a, PDF/X-3 or TIFF pages, with Ghostscript.
-- `findTransparency(pdf)` says which pages use transparency, without Ghostscript.
+- `exportAs(pdf, format, options)` writes the PDF/X-4 as PDF/X-1a, PDF/X-3 or TIFF pages. Its `engine` option is `'native'` by default, or `'ghostscript'`.
+- `findTransparency(pdf)` says which pages use transparency.
 - `loadColourTable(nameOrPath)` returns a checked colour table.
 - `OpenPressError` and `ERROR_CODES`: every failure the tool explains has a stable `code`.
 
@@ -202,7 +205,7 @@ Verdict, grudgingly: approve. Put the napkin down. The rest is the manual.
 
 ## What it writes into your files
 
-Every PDF names the program that made it, as all PDF software does. Open Press writes itself as the Producer, in the document information and in the XMP metadata: `Marmalade Open Press <version> (https://marmalade.family)`. A page drawn by `render` also names it as the Creator, next to Chromium: `Marmalade Open Press <version>, with Chromium`. A PDF that you give to `convert` keeps its own Creator. A TIFF page names it in its Software tag, next to Ghostscript.
+Every PDF names the program that made it, as all PDF software does. Open Press writes itself as the Producer, in the document information and in the XMP metadata: `Marmalade Open Press <version> (https://marmalade.family)`. A page drawn by `render` also names it as the Creator, next to Chromium: `Marmalade Open Press <version>, with Chromium`. A PDF that you give to `convert` keeps its own Creator. A TIFF page names it in its Software tag, next to Ghostscript when Ghostscript drew the page.
 
 That is all. There is no mark on the page, no tracking and no network request of its own: the only thing fetched is the page you ask it to open, with whatever that page loads. The lines are yours to change, and we would be glad if you left them.
 

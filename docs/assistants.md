@@ -49,7 +49,7 @@ Claude Desktop, and any other client that reads an `mcpServers` block:
 }
 ```
 
-If the client says it cannot find `npx`, give its full path (the output of `which npx`) as `command`. For `x1a`, `x3` and `tiff`, add `"env": { "PATH": "..." }` with the folder that holds `gs`.
+If the client says it cannot find `npx`, give its full path (the output of `which npx`) as `command`. Only for the engine `ghostscript`, add `"env": { "PATH": "..." }` with the folder that holds `gs`.
 
 Gemini CLI reads the same block from `~/.gemini/settings.json`, or from `.gemini/settings.json` in a project.
 
@@ -69,8 +69,9 @@ Then ask for the file in your own words, such as "make a print-ready PDF of flye
 | `underlay` | three numbers | Percentages of cyan, magenta and yellow under every grey and black, such as `[3, 2, 2]`. |
 | `colours` | string | A colour table: the preset `classic`, or the path of a JSON file. |
 | `bleed` | number | The bleed in millimetres on every side. |
-| `format` | `x4`, `x1a`, `x3` or `tiff` | The output format. Default `x4`. The others need Ghostscript. |
+| `format` | `x4`, `x1a`, `x3` or `tiff` | The output format. Default `x4`. |
 | `dpi` | number, 72 to 2400 | The resolution of TIFF pages and of flattened pages. Default 300. |
+| `engine` | `native` or `ghostscript` | What makes `x1a`, `x3` and `tiff`. Default `native`, which needs nothing else. `ghostscript` is for a run that failed with the code `RASTER_UNSUPPORTED`, and needs Ghostscript on the machine. Not used with `x4`. |
 
 These are the options of the command line under the same names, and they are checked by the same code.
 
@@ -101,7 +102,7 @@ open-press poster.html poster.pdf --profile printer.icc --bleed 3 --json --check
 | `left` | Everything left as it was. Each item has `what` and `rgb`. |
 | `rgbLeft` | The `what` of every item that is still RGB. Empty when all is well. |
 | `warnings` | A list of `{ code, message }`. A warning never changes `ok` or the exit code. |
-| `export` | For `x1a`, `x3` and `tiff`: `format`, `pages`, `dpi`, `ghostscript`, `transparency` and `pixels`, as the library's `exportAs` reports them. `null` for `x4`. |
+| `export` | For `x1a`, `x3` and `tiff`: `format`, `pages`, `dpi`, `engine` (`native` or `ghostscript`), `ghostscript` (its version when it did the work, otherwise `null`), `transparency` and `pixels`, as the library's `exportAs` reports them. `null` for `x4`. |
 
 Sizes are rounded to a thousandth of a millimetre, ink to a hundredth of a percent and resolution to a tenth of a ppi. The other values are those of the library's reports.
 

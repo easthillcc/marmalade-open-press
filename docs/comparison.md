@@ -14,7 +14,7 @@ Open Press is a small, MIT-licensed Node tool that takes the HTML you already ha
 
 | | Renders with | CMYK from ordinary CSS colours | Greys on black only | PDF/X | Licence |
 |---|---|---|---|---|---|
-| **Marmalade Open Press** | Chromium (Playwright) | Yes, every RGB colour and image through the ICC profile | Yes, matched to lightness, with an optional CMY underlay | X-4; X-1a, X-3 and CMYK TIFF with Ghostscript | MIT |
+| **Marmalade Open Press** | Chromium (Playwright) | Yes, every RGB colour and image through the ICC profile | Yes, matched to lightness, with an optional CMY underlay | X-4, X-1a, X-3 and CMYK TIFF | MIT |
 | [Prince](https://www.princexml.com/doc/graphics/) | Its own engine | Yes, with `--convert-colors` and an output intent | Yes, by default (`use-true-black`) | X-1a, X-3, X-4, X-4p | Commercial; free for non-commercial use, with a logo on the first page |
 | [DocRaptor](https://docraptor.com/documentation/article/2038025-cmyk-colors) | Prince, as a hosted API | Converted when the PDF/X-1a profile is set | As Prince | X-1a documented | Commercial service |
 | [WeasyPrint](https://doc.courtbouillon.org/weasyprint/stable/api_reference.html) | Its own engine (Python) | Colours you write as `device-cmyk()` | Not documented | X-1a, X-3, X-4, X-5g variants (since 67.0) | BSD |
@@ -41,7 +41,7 @@ Open Press is a small, MIT-licensed Node tool that takes the HTML you already ha
 - **Maturity.** Prince, WeasyPrint, Ghostscript and Puppeteer have years of production use and large communities. Open Press is new.
 - **Hosting.** PDFShift and DocRaptor are APIs: nothing to install, no Chromium to keep up to date. Open Press runs where you run it.
 - **Speed and size.** Puppeteer or Playwright alone is faster and gives smaller files. Open Press stores converted images as lossless CMYK, which is larger than the JPEGs they came from.
-- **Breadth of PDF work.** Ghostscript does far more than colour: rasterising, repairing, merging, separations, PostScript. Open Press uses it as a back end for the older formats and does not try to replace it.
+- **Breadth of PDF work.** Ghostscript does far more than colour: rasterising, repairing, merging, separations, PostScript. Open Press draws its own pages for the older formats, only as far as what Chromium prints, and can use Ghostscript as a second engine for them. It does not try to replace it.
 - **No browser needed.** WeasyPrint and Prince do not need a browser on the machine. Open Press needs Chromium, through Playwright.
 
 ## When to choose what

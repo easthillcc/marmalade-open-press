@@ -2,6 +2,36 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
+## Not yet released
+
+PDF/X-1a, PDF/X-3 and TIFF without Ghostscript. This changes what these three formats come out as, so read on before you send one to a printer who has seen the old ones.
+
+What changed:
+
+- `--format x1a`, `x3` and `tiff` are now made by an engine that is part of this tool, the native engine. Nothing else has to be installed, and no other program is started. Ghostscript is no longer looked for, and a machine without it writes every format.
+- `--engine <native|ghostscript>` chooses the engine. `native` is the default. The library has the same option, `exportAs(pdf, format, { engine })`, and the MCP tool the same argument, `engine`. The environment variable `OPEN_PRESS_ENGINE` sets the default for runs that give none; the flag and the option win. A value that is not an engine is refused, and `--engine` with PDF/X-4 is refused as `--dpi` is.
+- The native engine draws what Chromium prints. A PDF feature it does not draw is refused: exit code 2, the new error code `RASTER_UNSUPPORTED`, and one line that names the feature, the page and the way out, such as `Page 2: overprint is not supported by the native engine. Use Ghostscript for this file: --engine ghostscript on the command line, engine: 'ghostscript' in the library and the tool.` Nothing is written for that run. The tool never changes engine by itself. `docs/limits.md` lists what is refused.
+- The report says who did the work. `--check` prints `written by Marmalade Open Press` or `drawn by Marmalade Open Press` for the native engine, and `Ghostscript` with its version, as before, for Ghostscript. The JSON report and the report of `exportAs` gain `export.engine`, `native` or `ghostscript`. `export.ghostscript` is still there: the version when Ghostscript did the work, and now `null` when it did not.
+- A page of more than 40 million pixels, a little more than A2 at 300 dpi, is drawn in bands and never held whole.
+
+To get the old behaviour:
+
+- Add `--engine ghostscript`, or `engine: 'ghostscript'` in the library and the MCP tool, or set `OPEN_PRESS_ENGINE=ghostscript` once. Ghostscript must then be installed, as before. That path is the code of 1.2.0, unchanged: the same arguments to Ghostscript, the same messages, `GHOSTSCRIPT_MISSING` when it is not there.
+
+What is different in the files of the default engine:
+
+- PDF/X-1a and PDF/X-3: a page without transparency keeps its content exactly as the PDF/X-4 had it, number for number. Ghostscript rewrote it, and an ink could move by a tenth of a percent. In PDF/X-1a a colour that named the output profile is written as plain DeviceCMYK or DeviceGray with the same numbers. A page with transparency is still one CMYK image of the whole page, text included.
+- The pixels of a drawn page are not those of Ghostscript. Text is drawn from the exact outline of each letter, so the edges of letters differ. A photograph drawn smaller or larger than it is, is filtered, where Ghostscript mostly took the nearest pixel. Shapes are not smoothed, as before. The inks are the same: black stays on the black plate, and the profile is embedded, not applied.
+- TIFF pages are compressed with Deflate, not LZW, and their Software tag names this tool alone.
+- If RGB is left in the PDF/X-4, the native engine refuses the three formats, where Ghostscript converted what was left through the profile.
+- PDF/X-4 is as it was: no ink, box or PDF/X key has moved.
+
+Around the code:
+
+- The engine is in `src/raster/`, `src/flattennative.js` and `src/rasterisenative.js`, written from the public specifications of PDF, TIFF, JPEG and TrueType. The three dependencies are as they were.
+- The CI row without Ghostscript now makes and checks the three formats. The Docker image keeps its Ghostscript, for `--engine ghostscript`, and its workflow runs the poster with both engines.
+- `examples/poster-x1a.pdf` is made by the native engine.
+
 ## 1.2.0
 
 For those who build on it: types, error codes, a room for the assistant, and a kitchen in a box.

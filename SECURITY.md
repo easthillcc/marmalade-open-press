@@ -11,14 +11,16 @@ Report it privately through [GitHub's private vulnerability reporting](https://g
 The tool reads files and pages you give it and writes PDFs and TIFFs. Problems worth reporting include:
 
 - an HTML page, PDF, ICC profile or colour table that makes the tool read or write files outside what it was asked to;
-- a way to run a command through the Ghostscript step, which runs with `-dSAFER` in a scratch folder of its own;
-- an input that makes the tool hang or use memory without end.
+- a way to run a command through the Ghostscript step, which runs with `-dSAFER` in a scratch folder of its own, and only when the Ghostscript engine is asked for;
+- an input that makes the tool hang or use memory without end, the native engine included: it reads fonts, images and content streams from the PDF with parsers of its own.
 
 ## What to know before you point it at the web
 
 `render` opens the page in Chromium, through Playwright, and runs its scripts, as a browser would. Give it pages you trust, or run it in a sandbox or a container. A page can load other resources from the network or from `file://` addresses, as any page in a browser can.
 
-Ghostscript is a separate program with its own security record. Keep it up to date.
+The native engine, which makes PDF/X-1a, PDF/X-3 and TIFF by default, runs inside the Node process and starts no other program. It reads the PDF that `convert` wrote, so what a hostile page can put in front of it is what Chromium agrees to print.
+
+Ghostscript is a separate program with its own security record. It is run only with `--engine ghostscript` (or `OPEN_PRESS_ENGINE=ghostscript`). If you use it, keep it up to date.
 
 ## The MCP server
 
@@ -32,7 +34,7 @@ This is a guard on the arguments, not a sandbox, and it does not cover:
 - a hard link inside the root to a file outside it, which cannot be told apart from an ordinary file by its path, and is overwritten;
 - the page itself: Chromium still runs its scripts, and the page can still load its own `file://` and network resources;
 - an `http` or `https` address, or HTML markup, as input, which are still accepted;
-- Ghostscript, and anything else on the machine that the process can reach.
+- Ghostscript, when that engine is asked for, and anything else on the machine that the process can reach.
 
 For a page you do not trust, run the server in a container, with the folder mounted and, if the page need not reach the network, `--network none`. See [Docker](docs/docker.md).
 

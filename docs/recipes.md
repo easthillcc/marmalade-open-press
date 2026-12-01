@@ -70,11 +70,11 @@ The table applies to text, shapes and gradient stops, not to pixels inside image
 
 ## The printer wants PDF/X-1a
 
-Install Ghostscript, then:
-
 ```sh
 open-press flyer.html flyer.pdf --profile printer.icc --format x1a --check
 ```
+
+Nothing else needs to be installed. If the run stops with a line that says something `is not supported by the native engine`, install Ghostscript and add `--engine ghostscript`.
 
 If `--check` says text turned to pixels, a page uses transparency. Remove `opacity`, `rgba()`, shadows and blend modes from that page, or add `--dpi 600`. [Output formats](output-formats.md) explains why.
 

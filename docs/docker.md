@@ -2,7 +2,7 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
-The same kitchen, in a box. The colours depend on the machine: the build of Chromium, the version of Ghostscript, the fonts that are installed. In a container they are the same every time, and a page you do not trust has a closed room to be opened in.
+The same kitchen, in a box. The output depends on the machine: the build of Chromium, the fonts that are installed, and, when you ask for that engine, the version of Ghostscript. In a container they are the same every time, and a page you do not trust has a closed room to be opened in.
 
 The image is built by you, from the `Dockerfile` at the root of the repository. It is not published to a registry yet.
 
@@ -32,10 +32,16 @@ To use your printer's profile, put it in the same folder and name it relative to
 docker run --rm -v "$PWD:/work" open-press flyer.html flyer.pdf --profile printer.icc --bleed 3 --check
 ```
 
-The other formats work too, because Ghostscript is inside:
+The other formats work too. The native engine makes them, as it does outside a container:
 
 ```sh
 docker run --rm -v "$PWD:/work" open-press flyer.html flyer.pdf --profile printer.icc --format x1a --check
+```
+
+Ghostscript is no longer needed for them. It stays in the image all the same: the image promises the same output every time for both engines, and `--engine ghostscript` is only the same every time when the Ghostscript is.
+
+```sh
+docker run --rm -v "$PWD:/work" open-press flyer.html flyer.pdf --profile printer.icc --format x1a --engine ghostscript --check
 ```
 
 The tool runs as a user without special rights. If the output file cannot be written, the folder you mounted is not writable by it: make the folder writable, or add `--user "$(id -u):$(id -g)"` to the `docker run`.
@@ -70,7 +76,7 @@ A page's scripts still run, and the container still has a network. For a page yo
 ## What is pinned
 
 - **Chromium** comes from the base image, `mcr.microsoft.com/playwright:v1.65.0-noble`. Its tag is the Playwright version in `package.json`, so the Chromium build is the one that version was tested with.
-- **Ghostscript** is 10.06.0, built from the source release in the `Dockerfile` and checked against its SHA-256. The tests were written with this version. The Ghostscript that Ubuntu 24.04 ships (10.02.1) stops on the profile options of the `x1a`, `x3` and `tiff` steps, which is why the image does not use it.
+- **Ghostscript** is 10.06.0, built from the source release in the `Dockerfile` and checked against its SHA-256. It is used only with `--engine ghostscript`. The tests were written with this version. The Ghostscript that Ubuntu 24.04 ships (10.02.1) stops on the profile options of the `x1a`, `x3` and `tiff` steps, which is why the image does not use it.
 - **The packages of the tool** come from `package-lock.json`, with `npm ci --omit=dev`.
 - **Node** is whatever the base image carries: 26.13.1 in the image checked below. The tool needs Node 22 or later.
 
@@ -100,7 +106,9 @@ On an arm64 machine (Apple silicon, through Docker on OrbStack), with the image 
 - `open-press mcp` over `docker run -i` answered an `initialize` request.
 - Chromium started with its sandbox off as `pwuser` with no extra flags, and with its sandbox on only with `--cap-add=SYS_ADMIN`.
 
-Not checked: an amd64 machine, another Docker than OrbStack, Windows, and a client that starts the MCP server from its `mcpServers` block.
+These checks were made with version 1.2.0, when Ghostscript was the only engine for `x1a` and `tiff`. They have not been made again since the native engine became the default. With it, the same x1a run says `written by Marmalade Open Press`, and `--engine ghostscript` gives the line above.
+
+Not checked: the image with the native engine as the default, an amd64 machine, another Docker than OrbStack, Windows, and a client that starts the MCP server from its `mcpServers` block.
 
 ## What it does not do
 

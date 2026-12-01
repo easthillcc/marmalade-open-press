@@ -4,7 +4,10 @@
 # The base image is Playwright's own, at the same version as package.json pins (1.65.0): it brings
 # Chromium at the build that Playwright version was tested with.
 
-# Ghostscript is built from the source release 10.06.0, the version the tests were written with.
+# Ghostscript is optional now: the native engine makes every format without it. It stays in the image,
+# because the image promises the same output every time for both engines, and --engine ghostscript is
+# only the same every time when the Ghostscript is.
+# It is built from the source release 10.06.0, the version the tests were written with.
 # Ubuntu 24.04 ships 10.02.1, which stops on the profile options of the x1a, x3 and tiff steps
 # ("rangecheck in .putdeviceprops"). The checksum is the one GitHub lists for the release file.
 FROM mcr.microsoft.com/playwright:v1.65.0-noble AS ghostscript
@@ -27,13 +30,13 @@ RUN curl -fsSL -o gs.tar.gz "https://github.com/ArtifexSoftware/ghostpdl-downloa
 FROM mcr.microsoft.com/playwright:v1.65.0-noble
 
 LABEL org.opencontainers.image.title="Marmalade Open Press" \
-      org.opencontainers.image.description="HTML to print-ready CMYK PDF/X, with Chromium and Ghostscript inside." \
+      org.opencontainers.image.description="HTML to print-ready CMYK PDF/X, with Chromium inside, and Ghostscript for --engine ghostscript." \
       org.opencontainers.image.source="https://github.com/easthillcc/marmalade-open-press" \
       org.opencontainers.image.url="https://marmalade.family" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="East Hill"
 
-# Ghostscript is needed only for the formats x1a, x3 and tiff.
+# Ghostscript is used only with --engine ghostscript, for the formats x1a, x3 and tiff.
 COPY --from=ghostscript /opt/ghostscript /opt/ghostscript
 ENV PATH="/opt/ghostscript/bin:${PATH}"
 

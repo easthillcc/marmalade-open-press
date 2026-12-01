@@ -11,6 +11,7 @@ Every tool has a list of things it will not do. This is ours, and it is shorter 
 - Linear, radial, repeating and conic gradients are all converted. Chromium writes the repeating and conic ones as small PostScript programs, and only the programs it writes are read. Any other function, a mesh shading and a shading with a background are left in RGB, and the report names the shading type and the function type. Inline images are left and reported too.
 - Colour space state is tracked within one content stream, not across the several streams a page may have.
 - For PDF/X-1a and PDF/X-3, a page that uses transparency becomes one image, text included. See [Output formats](output-formats.md#transparency-and-what-flattening-costs).
+- The native engine, which makes PDF/X-1a, PDF/X-3 and TIFF by default, does not draw everything a PDF can hold. See [The native engine](#the-native-engine) below.
 - Only an `@page` rule without a selector sets the exact size. A page sized by `@page :first` or by a named page keeps Chromium's rounding, which is up to about 0.6 pt. A size written with `var()`, or with a relative unit such as `em`, inside `calc()` or not, is not read either, and keeps Chromium's rounding. A `calc()` of absolute units, such as `calc(148mm + 6mm)`, is read.
 - When the page links a stylesheet that cannot be read a second time, such as one on a site that has gone away, or one that imports another, the page keeps Chromium's rounding as well, and `--bleed` is not added to a page that names no size.
 - The resolution is measured for images drawn on the page and in forms, not for images in patterns, such as a tiled CSS background.
@@ -19,3 +20,39 @@ Every tool has a list of things it will not do. This is ours, and it is shorter 
 - Windows is not proven. The tests run there as an experiment only.
 - The PDF rewriting rests on pdf-lib, whose last release was in November 2021. See [the roadmap](roadmap.md#a-dependency-to-watch).
 - The file is PDF/X-4, PDF/X-1a or PDF/X-3 in structure, but it is not a certificate. The printer's preflight has the last word.
+
+## The native engine
+
+The native engine makes `x1a`, `x3` and `tiff` with no other program. It was written for the PDFs this tool writes. What it does not draw it refuses, with the feature and the page in the message and the code `RASTER_UNSUPPORTED`, and nothing is written. `--engine ghostscript` is the way out; see [Output formats](output-formats.md#the-two-engines).
+
+A PDF/X-1a or PDF/X-3 is refused only when a page that has to become an image holds one of these. A page without transparency is not drawn, so most of the list does not touch it. A TIFF draws every page.
+
+It refuses:
+
+- Colour that is still RGB, and Lab colour. The engine converts no colour: if `--check` says RGB is left, these formats fail.
+- A font that is not a TrueType font written with two-byte glyph codes (Type 0, `Identity-H`, CIDFontType2 with its font file embedded) or a Type 3 font. Chromium writes these two. Type 1 fonts and fonts with CFF outlines are refused when the page has to be drawn; on a page of PDF/X-1a or PDF/X-3 that keeps its text they stay as they are. A Type 3 font is drawn only filled, and a TrueType glyph placed by matching points is refused.
+- Overprint, a transfer function, and "alpha is shape".
+- A transparency group that is not isolated and has to mix with what is under it while it is drawn, and a knockout group.
+- Mesh shadings (types 4 to 7), a shading with a bounding box, a shading pattern with a background or its own graphics state, and a sampled function with more than one input.
+- An uncoloured tiling pattern, a stencil mask painted with a pattern, and a tiling pattern of more than 200 000 tiles.
+- Images packed with JPEG 2000, JBIG2 or CCITT, a progressive JPEG, an image with its mask inside its own data, and a soft mask with a matte colour and another size than its image.
+- Optional content (layers), a `DefaultGray`, `DefaultRGB` or `DefaultCMYK` colour space, a `CropBox` that differs from the `MediaBox`, and a page turned by an angle that is not a quarter turn.
+- A blend mode, a graphics state key or an operator it does not know.
+
+A failure the engine did not foresee is reported the same way, with the words `could not draw this page`, and the same way out.
+
+What it draws differently from Ghostscript:
+
+- Text is drawn from the exact outline of each letter: a pixel gets the share of it the letter covers. Ghostscript smooths on a grid of 4 by 4 points. The edges of letters do not match pixel for pixel.
+- A photograph drawn at another size than its own is filtered: the mean of the pixels under each dot when it is drawn smaller, a soft step between pixels when it is drawn larger. Ghostscript mostly takes the nearest pixel. Photographs do not match pixel for pixel.
+- The TIFF is compressed with Deflate, not LZW, and its Software tag names this tool alone.
+- A spot colour (Separation or DeviceN) is drawn in the inks of its alternate space. No spot plate is written.
+- The profile is embedded, not applied, as with Ghostscript.
+
+Other limits of the engine:
+
+- Shapes are not smoothed, as with Ghostscript: a rounded corner or the edge of a turned photograph shows steps at the resolution of the page. Gradients have the 256 levels of 8 bits and are not dithered.
+- A line thinner than a sixteenth of a pixel may be drawn one pixel wide or not at all.
+- A page is drawn in memory. Up to 40 million pixels it is held whole, at four bytes a pixel, next to its images, which are decoded whole. A larger page is drawn in bands of about 8 million pixels; a transparency group or a soft mask is then as large as a band.
+- A TIFF larger than 4 GB cannot be written.
+- It has not been checked against a press proof, nor by a commercial preflight.
