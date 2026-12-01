@@ -1452,7 +1452,7 @@ export class Renderer {
   /**
    * The outline of a glyph fitted to the pixel grid by the font's own instructions, as Ghostscript draws it: the font is
    * set to a size in whole pixels per em (when its header says so; otherwise to the exact size), the glyph is fitted at
-   * that size, and the result is put on a whole pixel. The glyph may be turned or mirrored, but not stretched or sheared.
+   * that size, and the result is put on a whole pixel. The glyph may be turned, mirrored or sheared (a slanted font made from an upright one), but not stretched.
    * @param {{outlines: TrueType, hinter: Hinter | null, hintingBroken: string | null, hintedPaths: WeakMap<object, import('./geom.js').PathSegment[]>}} font
    * @param {number} glyph
    * @param {Matrix} glyphMatrix  Glyph space, at a font size of 1, to device pixels.
@@ -1462,7 +1462,8 @@ export class Renderer {
   hintedGlyph(font, glyph, glyphMatrix) {
     const [a, b, c, d, e, f] = glyphMatrix;
     const size = Math.hypot(a, b);
-    if (font.hintingBroken || !(size >= MIN_HINTED_SIZE && size <= MAX_HINTED_SIZE) || Math.abs(size - Math.hypot(c, d)) > 0.01 * size) return null;
+    // The size across is the first column of the matrix; the size up is the area over it, which a shear does not change.
+    if (font.hintingBroken || !(size >= MIN_HINTED_SIZE && size <= MAX_HINTED_SIZE) || Math.abs(size - Math.abs(a * d - b * c) / size) > 0.01 * size) return null;
     // The size is taken in 26.6 fixed point, so that 40.4997 pixels per em is 40.5.
     const sized = Math.round(size * 64) / 64;
     let contours;

@@ -227,21 +227,21 @@ test('a control program that sets INSTCTRL to switch the glyph programs off leav
   assert.equal(font.hintedContours(0, 10), null);
 });
 
-/** A document with a Type 0 font over the file given, and the glyph 0 drawn at x = 20 in a 10 point size. */
-function pageWithFont(fontFile) {
+/** A document with a Type 0 font over the file given, and the glyph 0 drawn at x = 20 in a 10 point size, or as `placement` says. */
+function pageWithFont(fontFile, placement = '20 30 Td') {
   return x4Of(async (doc) => {
     const { context } = doc;
     const file = context.register(context.flateStream(fontFile, { Length1: fontFile.length }));
     const descriptor = context.register(context.obj({ Type: 'FontDescriptor', FontName: 'Tiny', Flags: 4, FontBBox: [0, 0, 1000, 1000], ItalicAngle: 0, Ascent: 1000, Descent: 0, CapHeight: 700, StemV: 80, FontFile2: file }));
     const cid = context.register(context.obj({ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'Tiny', CIDSystemInfo: { Registry: 'Adobe', Ordering: 'Identity', Supplement: 0 }, FontDescriptor: descriptor, DW: 1000 }));
     const font = context.register(context.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'Tiny', Encoding: PDFName.of('Identity-H'), DescendantFonts: [cid] }));
-    return [{ content: '0 0 0 1 k BT /F2 10 Tf 20 30 Td <0000> Tj ET', resources: { Font: { F2: font } } }];
+    return [{ content: `0 0 0 1 k BT /F2 10 Tf ${placement} <0000> Tj ET`, resources: { Font: { F2: font } } }];
   });
 }
 
 /** The black ink of the row of pixels 31 rows up the page, from x = 28 to 38. */
-async function rowOfInk(fontFile) {
-  const { files } = await exportAs(await pageWithFont(fontFile), 'tiff', { dpi: 72 });
+async function rowOfInk(fontFile, placement) {
+  const { files } = await exportAs(await pageWithFont(fontFile, placement), 'tiff', { dpi: 72 });
   const pixels = await cmykPixels(files[0]);
   const row = pixels.height - 31;
   return Array.from({ length: 10 }, (_, i) => pixels.inksAt(28 + i, row)[3]);
@@ -258,6 +258,19 @@ test('a glyph is drawn from its fitted outline, which differs from the plain out
   assert.deepEqual(fitted.slice(2, 7), [255, 255, 255, 255, 255]);
   assert.equal(fitted[7], 0);
   assert.equal(fitted[1], 0);
+});
+
+test('sheared text is fitted like upright text; stretched text is not', async () => {
+  const font = buildFont({ glyphs: [{ contours: STEM, instructions: [OP.SVTCAx, ...push(0), OP.MDAP1, ...push(2), mdrp(true, false, true), OP.IUPx, OP.IUPy] }] });
+  // The row is the pixel row from 30 to 31 up the page. A shear of a quarter moves the stem by an eighth of a pixel there.
+  // Fitted, the stem is from 30 to 35 before the shear, so the first pixel is covered by seven eighths.
+  const sheared = await rowOfInk(font, '1 0 0.25 1 20 30 Tm');
+  assert.ok(sheared[2] > 210 && sheared[2] < 235, `fitted and sheared, ${sheared[2]}`);
+  // Stretched twice across, the stem is from 40.8 to 51.2 and is not fitted: the first pixel is covered by a fifth.
+  const stretched = (await exportAs(await pageWithFont(font, '2 0 0 1 20 30 Tm'), 'tiff', { dpi: 72 })).files[0];
+  const pixels = await cmykPixels(stretched);
+  const ink = pixels.inksAt(40, pixels.height - 31)[3];
+  assert.ok(ink > 40 && ink < 65, `stretched and not fitted, ${ink}`);
 });
 
 test('a font with a program the interpreter cannot run is drawn from its plain outline, and the page still draws', async () => {
