@@ -4,14 +4,16 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import sharp from 'sharp';
 import { formatReport, run } from '../src/cli.js';
 import { GHOSTSCRIPT_MISSING } from '../src/ghostscript.js';
 import { hasGhostscript, withoutGhostscript } from './helpers/ghostscript.js';
+import { newerThanPdf13 } from './helpers/native.js';
 import { LEAVING_RGB } from './helpers/rgbleft.js';
 
 const poster = fileURLToPath(new URL('../examples/poster.html', import.meta.url));
@@ -70,7 +72,7 @@ test('--help explains every option', async () => {
   const { code, out } = await open('--help');
   assert.equal(code, 0);
   assert.match(out, /^Marmalade Open Press \d+\.\d+\.\d+, made by Marmalade\. https:\/\/marmalade\.family\n\nUsage: open-press <input\.html\|url> <output\.pdf>/);
-  for (const option of ['--profile', '--underlay', '--colours', '--bleed', '--format', '--dpi', '--check', '--version', '--help']) {
+  for (const option of ['--profile', '--underlay', '--colours', '--bleed', '--format', '--dpi', '--engine', '--check', '--version', '--help']) {
     assert.ok(out.includes(option), option);
   }
   assert.match(out, /A5 plus the bleed/);
@@ -284,21 +286,21 @@ test('RGB left makes --check exit with 1, and is mentioned even without --check'
   assert.match(unchecked.err, /Some colour was left in RGB\. Run again with --check to see what\.$/);
 });
 
-test('another format without Ghostscript exits with 2 and says how to install it, and nothing is rendered', async (t) => {
+test('the Ghostscript engine without Ghostscript exits with 2 and says how to install it, and nothing is rendered', async (t) => {
   withoutGhostscript(t);
   for (const [output, format] of [['never-written.local.pdf', 'x1a'], ['never-written.local.pdf', 'x3'], ['never-written.local.tif', 'tiff']]) {
-    const { code, out, err } = await open('no-such-page.html', output, '--format', format);
+    const { code, out, err } = await open('no-such-page.html', output, '--format', format, '--engine', 'ghostscript');
     assert.equal(code, 2);
     assert.equal(out, '');
     assert.equal(err, GHOSTSCRIPT_MISSING);
-    const json = await open('no-such-page.html', output, '--format', format, '--json');
+    const json = await open('no-such-page.html', output, '--format', format, '--engine', 'ghostscript', '--json');
     assert.equal(JSON.parse(json.out).code, 'GHOSTSCRIPT_MISSING');
   }
 });
 
-test('the poster has no transparency, so its PDF/X-1a keeps every letter as a letter', { skip: !hasGhostscript }, async (t) => {
+test('with the Ghostscript engine, the poster has no transparency, so its PDF/X-1a keeps every letter as a letter', { skip: !hasGhostscript }, async (t) => {
   const output = join(await scratchFolder(t), 'poster-x1a.pdf');
-  const { code, out } = await open(poster, output, '--check', '--bleed', '3', '--format', 'x1a');
+  const { code, out } = await open(poster, output, '--check', '--bleed', '3', '--format', 'x1a', '--engine', 'ghostscript');
   assert.equal(code, 0);
   const lines = out.split('\n');
   assert.equal(lines[0], `Wrote ${output}.`);
@@ -315,13 +317,13 @@ test('the poster has no transparency, so its PDF/X-1a keeps every letter as a le
   assert.equal(doc.getTitle(), 'Night Walks: an evening of slow photography');
 });
 
-test('a page with transparency is flattened for PDF/X-3, and the report says what became pixels', { skip: !hasGhostscript }, async (t) => {
+test('with the Ghostscript engine, a page with transparency is flattened for PDF/X-3, and the report says what became pixels', { skip: !hasGhostscript }, async (t) => {
   const folder = await scratchFolder(t);
   const page = join(folder, 'two.html');
   const output = join(folder, 'two.pdf');
   await writeFile(page, TWO_PAGES);
 
-  const checked = await open(page, output, '--check', '--format', 'x3', '--dpi', '150');
+  const checked = await open(page, output, '--check', '--format', 'x3', '--dpi', '150', '--engine', 'ghostscript');
   assert.equal(checked.code, 0);
   assert.match(checked.out, /^Format: PDF\/X-3:2002, written by Ghostscript /m);
   assert.match(checked.out, /^Transparency: page 2 \(opacity/m);
@@ -329,17 +331,17 @@ test('a page with transparency is flattened for PDF/X-3, and the report says wha
   assert.match(checked.out, /^Text turned to pixels: page 2$/m);
   assert.equal((await readFile(output)).toString('latin1', 0, 8), '%PDF-1.3');
 
-  const unchecked = await open(page, output, '--format', 'x3');
+  const unchecked = await open(page, output, '--format', 'x3', '--engine', 'ghostscript');
   assert.equal(unchecked.code, 0);
   assert.equal(unchecked.out, `Wrote ${output}.`);
   assert.match(unchecked.err, /Transparency was flattened, and the text of 1 page became pixels\. Run again with --check to see where\.$/);
 });
 
-test('--format tiff writes one numbered TIFF per page', { skip: !hasGhostscript }, async (t) => {
+test('with the Ghostscript engine, --format tiff writes one numbered TIFF per page', { skip: !hasGhostscript }, async (t) => {
   const folder = await scratchFolder(t);
   const page = join(folder, 'two.html');
   await writeFile(page, TWO_PAGES);
-  const { code, out, err } = await open(page, join(folder, 'two.tif'), '--check', '--format', 'tiff', '--dpi', '100');
+  const { code, out, err } = await open(page, join(folder, 'two.tif'), '--check', '--format', 'tiff', '--dpi', '100', '--engine', 'ghostscript');
   assert.equal(code, 0);
   const first = join(folder, 'two-1.tif');
   const second = join(folder, 'two-2.tif');
@@ -350,4 +352,160 @@ test('--format tiff writes one numbered TIFF per page', { skip: !hasGhostscript 
   for (const file of [first, second]) {
     assert.match((await readFile(file)).toString('latin1', 0, 4), /^(II\*\0|MM\0\*)$/);
   }
+});
+
+/** Sets an environment variable until the test ends. */
+function withVariable(t, name, value) {
+  const before = process.env[name];
+  process.env[name] = value;
+  t.after(() => {
+    if (before === undefined) delete process.env[name];
+    else process.env[name] = before;
+  });
+}
+
+test('without Ghostscript the poster is still written as PDF/X-1a, with every letter kept as a letter', async (t) => {
+  withoutGhostscript(t);
+  const output = join(await scratchFolder(t), 'poster-x1a.pdf');
+  const { code, out } = await open(poster, output, '--check', '--bleed', '3', '--format', 'x1a');
+  assert.equal(code, 0);
+  const lines = out.split('\n');
+  assert.equal(lines[0], `Wrote ${output}.`);
+  assert.ok(lines.includes('RGB left: none'));
+  assert.deepEqual(lines.slice(-3), ['Format: PDF/X-1a:2001, written by Marmalade Open Press', 'Transparency: none', 'Flattened to pixels: none']);
+
+  const pdf = await readFile(output);
+  assert.equal(pdf.toString('latin1', 0, 8), '%PDF-1.3');
+  assert.deepEqual(await newerThanPdf13(pdf), []);
+  const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+  const [page] = doc.getPages();
+  assert.ok(Math.abs(page.getTrimBox().x - (3 * 72) / 25.4) < 1e-4);
+  assert.equal(doc.getTitle(), 'Night Walks: an evening of slow photography');
+  assert.ok(page.node.Resources().has(PDFName.of('Font')));
+});
+
+test('without Ghostscript a page with transparency is flattened for PDF/X-3, and the report says what became pixels', async (t) => {
+  withoutGhostscript(t);
+  const folder = await scratchFolder(t);
+  const page = join(folder, 'two.html');
+  const output = join(folder, 'two.pdf');
+  await writeFile(page, TWO_PAGES);
+
+  const checked = await open(page, output, '--check', '--format', 'x3', '--dpi', '150');
+  assert.equal(checked.code, 0);
+  assert.match(checked.out, /^Format: PDF\/X-3:2002, written by Marmalade Open Press$/m);
+  assert.match(checked.out, /^Transparency: page 2 \(opacity/m);
+  assert.match(checked.out, /^Flattened to pixels at 150 dpi: page 2 \(100% of the page\)$/m);
+  assert.match(checked.out, /^Text turned to pixels: page 2$/m);
+  assert.equal(checked.out.includes('Ghostscript'), false);
+  const pdf = await readFile(output);
+  assert.equal(pdf.toString('latin1', 0, 8), '%PDF-1.3');
+  assert.deepEqual(await newerThanPdf13(pdf), []);
+  // The first page keeps its letters; the second is one image.
+  const [first, second] = (await PDFDocument.load(pdf, { updateMetadata: false })).getPages();
+  assert.ok(first.node.Resources().has(PDFName.of('Font')));
+  assert.equal(second.node.Resources().has(PDFName.of('Font')), false);
+
+  const unchecked = await open(page, output, '--format', 'x3');
+  assert.equal(unchecked.code, 0);
+  assert.equal(unchecked.out, `Wrote ${output}.`);
+  assert.match(unchecked.err, /Transparency was flattened, and the text of 1 page became pixels\. Run again with --check to see where\.$/);
+});
+
+test('without Ghostscript --format tiff writes one numbered TIFF per page, with the letters of a real font drawn', async (t) => {
+  withoutGhostscript(t);
+  const folder = await scratchFolder(t);
+  const page = join(folder, 'two.html');
+  await writeFile(page, TWO_PAGES);
+  const { code, out, err } = await open(page, join(folder, 'two.tif'), '--check', '--format', 'tiff', '--dpi', '100');
+  assert.equal(code, 0);
+  const first = join(folder, 'two-1.tif');
+  const second = join(folder, 'two-2.tif');
+  const lines = out.split('\n');
+  assert.equal(lines[0], `Wrote 2 pages, ${first} to ${second}.`);
+  assert.equal(lines.at(-1), 'Format: CMYK TIFF, 2 pages at 100 dpi, drawn by Marmalade Open Press');
+  assert.equal(err.includes('pixels'), false);
+  for (const file of [first, second]) {
+    const meta = await sharp(file).metadata();
+    assert.deepEqual([meta.format, meta.space, meta.width, meta.height, meta.density], ['tiff', 'cmyk', 197, 197, 100]);
+  }
+  // The word on the first page is black text: black ink only, full in the stems and part in the smoothed edges.
+  const { data } = await sharp(first).pipelineColourspace('cmyk').toColourspace('cmyk').raw().toBuffer({ resolveWithObject: true });
+  let full = 0;
+  let part = 0;
+  for (let at = 0; at < data.length; at += 4) {
+    if (data[at + 3] === 255) full += 1;
+    else if (data[at + 3] > 60) part += 1;
+  }
+  assert.ok(full > 20 && part > 20, `${full} pixels of full black, ${part} of part black`);
+});
+
+test('a page the native engine refuses exits with 2, names the feature, the page and the way out, and writes no file', async (t) => {
+  const folder = await scratchFolder(t);
+  // A word in a font that is not embedded: what Chromium never writes, so the step that prints is replaced.
+  const render = async () => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    doc.addPage([144, 72]).drawText('Hi', { x: 10, y: 30, size: 10, font });
+    return doc.save();
+  };
+  const message = /^Page 1: font of type Type1 is not supported by the native engine\. Use Ghostscript for this file: --engine ghostscript on the command line, engine: 'ghostscript' in the library and the tool\./;
+  for (const [format, name] of [['x1a', 'out.pdf'], ['x3', 'out.pdf'], ['tiff', 'out.tif']]) {
+    const plain = await runCollected(['in.html', join(folder, name), '--format', format, '--dpi', '72'], { render });
+    assert.equal(plain.code, 2, format);
+    assert.equal(plain.out, '');
+    assert.match(plain.err, message);
+    assert.equal(plain.err.includes('\n'), false);
+    const json = await runCollected(['in.html', join(folder, name), '--format', format, '--dpi', '72', '--json'], { render });
+    assert.equal(json.code, 2);
+    const report = JSON.parse(json.out);
+    assert.deepEqual([report.ok, report.exitCode, report.code], [false, 2, 'RASTER_UNSUPPORTED']);
+    assert.match(report.error, message);
+  }
+  assert.deepEqual(await readdir(folder), []);
+});
+
+test('--engine takes native or ghostscript, goes with the formats that have pages to draw, and wins over OPEN_PRESS_ENGINE', async (t) => {
+  for (const [argv, message] of [
+    [['--format', 'x1a', '--engine', 'gs'], '--engine takes one of native, ghostscript.'],
+    [['--format', 'x1a', '--engine', ''], '--engine takes one of native, ghostscript.'],
+    [['--format', 'x1a', '--engine', 'Native'], '--engine takes one of native, ghostscript.'],
+    [['--engine', 'native'], '--engine goes with --format x1a, x3 or tiff.'],
+    [['--format', 'x4', '--engine', 'ghostscript'], '--engine goes with --format x1a, x3 or tiff.'],
+    [['--format', 'x1a', '--engine'], '--engine needs a value. See open-press --help.'],
+  ]) {
+    const { code, out, err } = await open('no-such-page.html', 'never-written.local.pdf', ...argv);
+    assert.deepEqual([code, out, err], [2, '', message]);
+    const json = await open('no-such-page.html', 'never-written.local.pdf', ...argv, '--json');
+    assert.equal(JSON.parse(json.out).code, 'INVALID_OPTION');
+  }
+
+  withoutGhostscript(t);
+  withVariable(t, 'OPEN_PRESS_ENGINE', 'ghostscript');
+  // The variable is the default of the flag: Ghostscript is asked for, and it is missing.
+  assert.equal((await open('no-such-page.html', 'never-written.local.pdf', '--format', 'x1a')).err, GHOSTSCRIPT_MISSING);
+  // The flag wins: the native engine is used, so the run gets as far as the page, which is not there.
+  const flagged = await open('no-such-page.html', 'never-written.local.pdf', '--format', 'x1a', '--engine', 'native', '--json');
+  assert.equal(JSON.parse(flagged.out).code, 'INPUT_NOT_FOUND');
+  // PDF/X-4 uses no engine, so the variable is not read for it.
+  assert.equal(JSON.parse((await open('no-such-page.html', 'never-written.local.pdf', '--json')).out).code, 'INPUT_NOT_FOUND');
+
+  process.env.OPEN_PRESS_ENGINE = 'gs';
+  const wrong = await open('no-such-page.html', 'never-written.local.tif', '--format', 'tiff', '--json');
+  assert.equal(wrong.err, 'OPEN_PRESS_ENGINE is one of native, ghostscript.');
+  assert.equal(JSON.parse(wrong.out).code, 'INVALID_OPTION');
+  assert.equal(JSON.parse((await open('no-such-page.html', 'never-written.local.tif', '--format', 'tiff', '--engine', 'native', '--json')).out).code, 'INPUT_NOT_FOUND');
+});
+
+test('a page that still holds RGB is refused by the native engine for the other formats, and nothing is written', async (t) => {
+  const folder = await scratchFolder(t);
+  // As PDF/X-4 the file is written, with RGB left in it. The other formats allow no RGB, and the native engine converts none.
+  const tiff = await openLeavingRgb('page.html', join(folder, 'page.tif'), '--format', 'tiff', '--dpi', '72', '--json');
+  assert.equal(tiff.code, 2);
+  assert.equal(JSON.parse(tiff.out).code, 'RASTER_UNSUPPORTED');
+  assert.match(tiff.err, /^Page 1: RGB colour \(Open Press converts every colour to CMYK; this file still holds RGB\) is not supported by the native engine\. Use Ghostscript for this file: /);
+  const x1a = await openLeavingRgb('page.html', join(folder, 'page.pdf'), '--format', 'x1a', '--dpi', '72');
+  assert.equal(x1a.code, 2);
+  assert.match(x1a.err, /^Page 1: RGB colour .+ \(Page 1 had to become an image: cannot be written as PDF 1\.3 here: DeviceRGB colour\.\)$/);
+  assert.deepEqual(await readdir(folder), []);
 });

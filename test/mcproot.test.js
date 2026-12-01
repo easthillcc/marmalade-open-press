@@ -125,10 +125,7 @@ test('a run inside the root works, with a relative input and output and the clas
   assert.equal((await readFile(join(root, 'out.pdf'))).toString('latin1', 0, 8), '%PDF-1.6');
 });
 
-const gsMissing = (await import('../src/ghostscript.js')).ghostscriptVersion().then((version) => version === null);
-
 test('a link planted at a TIFF page name is replaced, not followed, and the run succeeds', async (t) => {
-  if (await gsMissing) return t.skip('Ghostscript is not installed');
   const { root, outside } = await confinedFolders(t);
   const victim = join(outside, 'victim.tif');
   await writeFile(victim, 'untouched');
@@ -139,6 +136,8 @@ test('a link planted at a TIFF page name is replaced, not followed, and the run 
   assert.equal((await lstat(join(root, 'out-1.tif'))).isSymbolicLink(), false);
   assert.ok((await readFile(join(root, 'out-1.tif'))).length > 100);
   assert.deepEqual(result.structuredContent.files, [join(root, 'out-1.tif')]);
+  assert.equal(result.structuredContent.export.engine, 'native');
+  assert.equal(result.structuredContent.export.ghostscript, null);
 });
 
 test('a link at the output name of a PDF that points out of the root is refused, and its target is untouched', async (t) => {

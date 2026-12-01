@@ -99,6 +99,7 @@ test('another format adds its own report, and a warning when text became pixels'
     format: 'x1a',
     pages: 2,
     dpi: 300,
+    engine: 'ghostscript',
     ghostscript: '10.06.0',
     transparency: [{ page: 1, kinds: [] }, { page: 2, kinds: ['opacity', 'transparency group'] }],
     pixels: [

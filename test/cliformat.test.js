@@ -20,8 +20,8 @@ async function scratchFolder(t) {
 
 test('without --format the format is x4, and Ghostscript is not looked for', async (t) => {
   withoutGhostscript(t);
-  assert.deepEqual(await readFormat({}, 'poster.pdf'), { format: 'x4', dpi: undefined });
-  assert.deepEqual(await readFormat({ format: 'x4' }, 'poster.pdf'), { format: 'x4', dpi: undefined });
+  assert.deepEqual(await readFormat({}, 'poster.pdf'), { format: 'x4', dpi: undefined, engine: undefined });
+  assert.deepEqual(await readFormat({ format: 'x4' }, 'poster.pdf'), { format: 'x4', dpi: undefined, engine: undefined });
 });
 
 test('a format or a resolution that is not one is explained in one plain line', async () => {
@@ -43,18 +43,19 @@ test('a format or a resolution that is not one is explained in one plain line', 
   }
 });
 
-test('another format without Ghostscript says how to install it', async (t) => {
+test('the Ghostscript engine without Ghostscript says how to install it', async (t) => {
   withoutGhostscript(t);
   for (const [format, output] of [['x1a', 'poster.pdf'], ['x3', 'poster.pdf'], ['tiff', 'poster.tif']]) {
-    await assert.rejects(readFormat({ format }, output), (error) => error.message === GHOSTSCRIPT_MISSING);
+    await assert.rejects(readFormat({ format, engine: 'ghostscript' }, output), (error) => error.message === GHOSTSCRIPT_MISSING && error.code === 'GHOSTSCRIPT_MISSING');
   }
 });
 
-test('with Ghostscript the other formats are read, with the resolution as a number', { skip: !hasGhostscript }, async () => {
-  assert.deepEqual(await readFormat({ format: 'x1a' }, 'poster.pdf'), { format: 'x1a', dpi: undefined });
-  assert.deepEqual(await readFormat({ format: 'x3', dpi: '600' }, 'poster.pdf'), { format: 'x3', dpi: 600 });
-  assert.deepEqual(await readFormat({ format: 'tiff', dpi: '72' }, 'poster.tif'), { format: 'tiff', dpi: 72 });
-  assert.deepEqual(await readFormat({ format: 'tiff' }, 'POSTER.TIFF'), { format: 'tiff', dpi: undefined });
+test('with the Ghostscript engine and Ghostscript the other formats are read, with the resolution as a number', { skip: !hasGhostscript }, async () => {
+  const engine = 'ghostscript';
+  assert.deepEqual(await readFormat({ format: 'x1a', engine }, 'poster.pdf'), { format: 'x1a', dpi: undefined, engine });
+  assert.deepEqual(await readFormat({ format: 'x3', dpi: '600', engine }, 'poster.pdf'), { format: 'x3', dpi: 600, engine });
+  assert.deepEqual(await readFormat({ format: 'tiff', dpi: '72', engine }, 'poster.tif'), { format: 'tiff', dpi: 72, engine });
+  assert.deepEqual(await readFormat({ format: 'tiff', engine }, 'POSTER.TIFF'), { format: 'tiff', dpi: undefined, engine });
 });
 
 test('a PDF is written at the output path', async (t) => {
@@ -82,4 +83,45 @@ test('a single TIFF page is still numbered', async (t) => {
   const output = join(folder, 'cover.tif');
   assert.equal(await writeExport(output, [Buffer.from('one')], 'tiff'), `Wrote ${join(folder, 'cover-1.tif')}.`);
   assert.deepEqual(await readdir(folder), ['cover-1.tif']);
+});
+
+test('the other formats use the native engine unless told otherwise, and then Ghostscript is not looked for', async (t) => {
+  withoutGhostscript(t);
+  assert.deepEqual(await readFormat({ format: 'x1a' }, 'poster.pdf'), { format: 'x1a', dpi: undefined, engine: 'native' });
+  assert.deepEqual(await readFormat({ format: 'x3', dpi: '600' }, 'poster.pdf'), { format: 'x3', dpi: 600, engine: 'native' });
+  assert.deepEqual(await readFormat({ format: 'tiff', dpi: '72', engine: 'native' }, 'poster.tif'), { format: 'tiff', dpi: 72, engine: 'native' });
+  assert.deepEqual(await readFormat({ format: 'tiff' }, 'POSTER.TIFF'), { format: 'tiff', dpi: undefined, engine: 'native' });
+});
+
+test('an engine that is not one, or an engine for PDF/X-4, is explained in one plain line', async () => {
+  const cases = [
+    [{ format: 'x1a', engine: 'gs' }, /^--engine takes one of native, ghostscript\.$/],
+    [{ format: 'tiff', engine: '' }, /^--engine takes one of native, ghostscript\.$/],
+    [{ engine: 'GHOSTSCRIPT' }, /^--engine takes one of native, ghostscript\.$/],
+    [{ engine: 'native' }, /^--engine goes with --format x1a, x3 or tiff\.$/],
+    [{ format: 'x4', engine: 'ghostscript' }, /^--engine goes with --format x1a, x3 or tiff\.$/],
+  ];
+  for (const [values, message] of cases) {
+    await assert.rejects(readFormat(values, values.format === 'tiff' ? 'poster.tif' : 'poster.pdf'), (error) => message.test(error.message) && error.code === 'INVALID_OPTION', JSON.stringify(values));
+  }
+});
+
+test('OPEN_PRESS_ENGINE is the engine when --engine is not given, and --engine wins', async (t) => {
+  withoutGhostscript(t);
+  const before = process.env.OPEN_PRESS_ENGINE;
+  t.after(() => {
+    if (before === undefined) delete process.env.OPEN_PRESS_ENGINE;
+    else process.env.OPEN_PRESS_ENGINE = before;
+  });
+  process.env.OPEN_PRESS_ENGINE = 'ghostscript';
+  await assert.rejects(readFormat({ format: 'x1a' }, 'poster.pdf'), { code: 'GHOSTSCRIPT_MISSING' });
+  assert.equal((await readFormat({ format: 'x1a', engine: 'native' }, 'poster.pdf')).engine, 'native');
+  assert.equal((await readFormat({}, 'poster.pdf')).engine, undefined);
+  process.env.OPEN_PRESS_ENGINE = 'native';
+  assert.equal((await readFormat({ format: 'x1a' }, 'poster.pdf')).engine, 'native');
+  process.env.OPEN_PRESS_ENGINE = 'gs';
+  await assert.rejects(readFormat({ format: 'x1a' }, 'poster.pdf'), { code: 'INVALID_OPTION', message: 'OPEN_PRESS_ENGINE is one of native, ghostscript.' });
+  assert.equal((await readFormat({}, 'poster.pdf')).engine, undefined);
+  process.env.OPEN_PRESS_ENGINE = '';
+  assert.equal((await readFormat({ format: 'x1a' }, 'poster.pdf')).engine, 'native');
 });

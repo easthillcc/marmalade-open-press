@@ -14,6 +14,7 @@ const report = (overrides = {}) => ({
   format: 'x1a',
   pages: 1,
   dpi: 300,
+  engine: 'ghostscript',
   ghostscript: '10.06.0',
   transparency: [{ page: 1, kinds: [] }],
   pixels: [still(1)],
@@ -21,7 +22,7 @@ const report = (overrides = {}) => ({
 });
 
 test('a PDF/X-4 has nothing to add', () => {
-  const x4 = report({ format: 'x4', dpi: null, ghostscript: null, pixels: [] });
+  const x4 = report({ format: 'x4', dpi: null, engine: null, ghostscript: null, pixels: [] });
   assert.equal(formatExportReport(x4), '');
   assert.equal(exportWarning(x4), null);
 });
@@ -85,4 +86,26 @@ test('a TIFF is one line: every page is pixels by nature', () => {
   assert.equal(formatExportReport(tiff(1)), 'Format: CMYK TIFF, 1 page at 300 dpi, drawn by Ghostscript 10.06.0');
   assert.equal(formatExportReport(tiff(12)), 'Format: CMYK TIFF, 12 pages at 300 dpi, drawn by Ghostscript 10.06.0');
   assert.equal(exportWarning(tiff(1)), null);
+});
+
+test('the native engine is named as this tool, with no version of Ghostscript', () => {
+  const native = { engine: 'native', ghostscript: null };
+  assert.equal(
+    formatExportReport(report(native)),
+    ['Format: PDF/X-1a:2001, written by Marmalade Open Press', 'Transparency: none', 'Flattened to pixels: none'].join('\n'),
+  );
+  const flattened = report({ ...native, format: 'x3', dpi: 150, transparency: [{ page: 1, kinds: ['opacity'] }], pixels: [flat(1)] });
+  assert.equal(
+    formatExportReport(flattened),
+    [
+      'Format: PDF/X-3:2002, written by Marmalade Open Press',
+      'Transparency: page 1 (opacity)',
+      'Flattened to pixels at 150 dpi: page 1 (100% of the page)',
+      'Text turned to pixels: page 1',
+    ].join('\n'),
+  );
+  assert.equal(
+    formatExportReport(report({ ...native, format: 'tiff', pages: 2, pixels: [] })),
+    'Format: CMYK TIFF, 2 pages at 300 dpi, drawn by Marmalade Open Press',
+  );
 });

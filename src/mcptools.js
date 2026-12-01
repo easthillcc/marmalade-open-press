@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: 2026 East Hill
 
 import { FORMATS, MAX_DPI, MIN_DPI } from './export.js';
+import { ENGINES } from './rasterisenative.js';
 
 /**
  * The one tool: a page goes in, a file for the printer comes out, with a report.
@@ -54,13 +55,18 @@ export const HTML_TO_PRINT_PDF = {
       format: {
         type: 'string',
         enum: FORMATS,
-        description: 'The output format. x4 (PDF/X-4) is the default and needs nothing else. x1a (PDF/X-1a:2001), x3 (PDF/X-3:2002) and tiff (one CMYK TIFF per page) need Ghostscript on the machine. x1a and x3 cannot hold transparency: a page that uses opacity, rgba(), a shadow or a blend mode becomes one picture, text included.',
+        description: 'The output format. x4 (PDF/X-4) is the default. The others are x1a (PDF/X-1a:2001), x3 (PDF/X-3:2002) and tiff (one CMYK TIFF per page). x1a and x3 cannot hold transparency: a page that uses opacity, rgba(), a shadow or a blend mode becomes one picture, text included.',
       },
       dpi: {
         type: 'number',
         minimum: MIN_DPI,
         maximum: MAX_DPI,
         description: 'The resolution of TIFF pages, and of the pages that x1a and x3 had to flatten. Default 300; 600 keeps small text readable. Not used with x4.',
+      },
+      engine: {
+        type: 'string',
+        enum: ENGINES,
+        description: 'What draws the pages of x1a, x3 and tiff. native is the default and needs nothing else. Give ghostscript only when a run fails with the code RASTER_UNSUPPORTED: Ghostscript must then be on the machine. Not used with x4.',
       },
     },
     required: ['input', 'output'],

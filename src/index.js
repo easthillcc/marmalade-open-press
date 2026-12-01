@@ -14,7 +14,8 @@
  * or from a JSON file, to pass to convert as its colours.
  *
  * exportAs is a third step, for printers who ask for something older: it writes the PDF/X-4 that convert
- * returned as PDF/X-1a, PDF/X-3 or CMYK TIFF pages. It needs Ghostscript. findTransparency says where a PDF
+ * returned as PDF/X-1a, PDF/X-3 or CMYK TIFF pages. It needs nothing else; Ghostscript is an engine it can use
+ * when asked. findTransparency says where a PDF
  * uses transparency, which is what exportAs has to flatten.
  *
  * Every failure the tool explains itself is an OpenPressError, whose code (one of ERROR_CODES) says what to do

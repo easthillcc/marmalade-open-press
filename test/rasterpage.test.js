@@ -1,0 +1,258 @@
+// Marmalade Open Press, made by Marmalade (https://marmalade.family).
+// Copyright (c) 2026 East Hill. MIT licence.
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 East Hill
+
+// What the native engine draws, read back from the pixels: pages made by hand, drawn at 72 dpi so that one point
+// is one pixel. The pixel x, y is the point x, 72 - y of a page 144 by 72: PDF counts upwards, rows count downwards.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { PDFName } from 'pdf-lib';
+import { exportAs } from '../src/export.js';
+import { cmykPixels, x4Of } from './helpers/native.js';
+
+const n = (text) => PDFName.of(text);
+
+/** Draws pages at 72 dpi and gives their pixels. */
+async function draw(pages) {
+  const { files } = await exportAs(await x4Of(pages), 'tiff', { dpi: 72 });
+  return Promise.all(files.map(cmykPixels));
+}
+
+/** Draws one page from its content and resources. */
+const drawOne = async (content, resources = {}, more = {}) => (await draw([{ content, resources, ...more }]))[0];
+
+const closeTo = (actual, expected, tolerance, what = '') => assert.ok(actual.every((value, i) => Math.abs(value - expected[i]) <= tolerance), `${what} ${actual} is not ${expected}`);
+
+/** A form XObject with the content given, the size of the page. */
+const form = (doc, content, entries = {}) => doc.context.register(doc.context.flateStream(content, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 144, 72], ...entries }));
+
+/** An image XObject of 8 bits per component. */
+const image = (doc, width, height, space, samples, entries = {}) => doc.context.register(doc.context.stream(deflateSync(Uint8Array.from(samples)), {
+  Type: 'XObject', Subtype: 'Image', Width: width, Height: height, ColorSpace: space, BitsPerComponent: 8, Filter: 'FlateDecode', ...entries,
+}));
+
+test('a page starts as bare paper, and y counts upwards', async () => {
+  const page = await drawOne('0 0 0 1 k 0 0 10 5 re f');
+  assert.deepEqual([page.width, page.height], [144, 72]);
+  // The rectangle at the bottom left of the page is in the last five rows.
+  assert.deepEqual(page.inksAt(0, 71), [0, 0, 0, 255]);
+  assert.deepEqual(page.inksAt(9, 67), [0, 0, 0, 255]);
+  assert.deepEqual(page.inksAt(10, 71), [0, 0, 0, 0]);
+  assert.deepEqual(page.inksAt(0, 66), [0, 0, 0, 0]);
+  assert.deepEqual(page.inksAt(0, 0), [0, 0, 0, 0]);
+});
+
+test('grey goes to the black plate alone, and a tint to the inks of its alternate space', async () => {
+  const tint = { ColorSpace: { CS0: [n('Separation'), n('Spot'), n('DeviceCMYK'), { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 1, 0.5, 0], N: 1 }] } };
+  const page = await drawOne('0.2 g 0 0 72 72 re f /CS0 cs 0.5 scn 72 0 72 72 re f', tint);
+  assert.deepEqual(page.inksAt(10, 10), [0, 0, 0, 204]);
+  assert.deepEqual(page.inksAt(100, 10), [0, 128, 64, 0]);
+});
+
+test('the clip keeps paint inside its path, Q gives the old clip back, and the even-odd rule leaves a hole', async () => {
+  const page = await drawOne('q 10 10 20 20 re W n 0 0 0 1 k 0 0 144 72 re f Q 0 1 0 0 k 100 0 44 72 re f 1 0 0 0 k 50 20 30 30 re 60 30 10 10 re f*');
+  assert.deepEqual(page.inksAt(15, 50), [0, 0, 0, 255]);
+  assert.deepEqual(page.inksAt(5, 50), [0, 0, 0, 0]);
+  assert.deepEqual(page.inksAt(15, 30), [0, 0, 0, 0]);
+  assert.deepEqual(page.inksAt(120, 5), [0, 255, 0, 0]);
+  assert.deepEqual(page.inksAt(55, 45), [255, 0, 0, 0]);
+  assert.deepEqual(page.inksAt(65, 37), [0, 0, 0, 0]);
+});
+
+test('a stroke is painted with the alpha of strokes and a fill with the alpha of fills', async () => {
+  const page = await drawOne('/G0 gs 0 0 0 1 K 0 0 0 1 k 10 w 0 36 m 144 36 l S 0 0 20 20 re f', { ExtGState: { G0: { CA: 0.5, ca: 1 } } });
+  assert.deepEqual(page.inksAt(72, 36), [0, 0, 0, 128]);
+  assert.deepEqual(page.inksAt(10, 62), [0, 0, 0, 255]);
+  const other = await drawOne('/G0 gs 0 0 0 1 K 0 0 0 1 k 10 w 0 36 m 144 36 l S 0 0 20 20 re f', { ExtGState: { G0: { CA: 1, ca: 0.25 } } });
+  assert.deepEqual(other.inksAt(72, 36), [0, 0, 0, 255]);
+  assert.deepEqual(other.inksAt(10, 62), [0, 0, 0, 64]);
+});
+
+test('a dashed line from the content stream, and a line width and a cap from a graphics state', async () => {
+  const page = await drawOne('0 0 0 1 K 4 w [8 8] 0 d 0 36 m 144 36 l S /G0 gs 20 10 m 40 10 l S', { ExtGState: { G0: { LW: 6, LC: 2, D: [[], 0] } } });
+  assert.deepEqual([page.inksAt(4, 36), page.inksAt(12, 36), page.inksAt(20, 36)].map((inks) => inks[3]), [255, 0, 255]);
+  assert.deepEqual([page.inksAt(4, 33)[3], page.inksAt(4, 34)[3], page.inksAt(4, 37)[3], page.inksAt(4, 38)[3]], [0, 255, 255, 0]);
+  // The second line is solid, 6 wide, and its square caps reach 3 points past each end.
+  assert.deepEqual([16, 17, 30, 42, 43].map((x) => page.inksAt(x, 61)[3]), [0, 255, 255, 255, 0]);
+  assert.deepEqual([58, 59, 64, 65].map((y) => page.inksAt(30, y)[3]), [0, 255, 255, 0]);
+});
+
+test('an axial gradient goes from its first colour to its last along its axis, and paints past its ends only when extended', async () => {
+  const shading = (extend) => ({ Shading: { Sh0: { ShadingType: 2, ColorSpace: 'DeviceCMYK', Coords: [36, 0, 108, 0], Function: { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0, 0, 1], N: 1 }, Extend: extend } } });
+  const page = await drawOne('/Sh0 sh', shading([false, true]));
+  for (const x of [36, 54, 72, 90, 107]) closeTo(page.inksAt(x, 30), [0, 0, 0, (255 * (x + 0.5 - 36)) / 72], 1, `x ${x}`);
+  // Before the start nothing is painted; past the end the last colour goes on.
+  assert.deepEqual(page.inksAt(20, 30), [0, 0, 0, 0]);
+  assert.deepEqual(page.inksAt(130, 30), [0, 0, 0, 255]);
+  // The same gradient as a pattern fills only the shape.
+  const pattern = { Pattern: { P0: { PatternType: 2, Shading: shading([true, true]).Shading.Sh0 } } };
+  const filled = await drawOne('/Pattern cs /P0 scn 0 0 144 36 re f', pattern);
+  closeTo(filled.inksAt(72, 50), [0, 0, 0, 128], 2);
+  assert.deepEqual(filled.inksAt(72, 20), [0, 0, 0, 0]);
+  assert.deepEqual(filled.inksAt(10, 50), [0, 0, 0, 0]);
+});
+
+test('a radial gradient is its first colour at the centre and its last at the rim', async () => {
+  const page = await drawOne('/Sh0 sh', { Shading: { Sh0: { ShadingType: 3, ColorSpace: 'DeviceCMYK', Coords: [72, 36, 0, 72, 36, 30], Function: { FunctionType: 2, Domain: [0, 1], C0: [1, 0, 0, 0], C1: [0, 0, 1, 0], N: 1 } } } });
+  closeTo(page.inksAt(72, 36), [255, 0, 0, 0], 8);
+  closeTo(page.inksAt(72 + 15, 36), [128, 0, 128, 0], 8);
+  closeTo(page.inksAt(72 + 29, 36), [0, 0, 255, 0], 8);
+  assert.deepEqual(page.inksAt(72 + 40, 36), [0, 0, 0, 0]);
+});
+
+test('a blend mode mixes with what is under it: multiply darkens, screen over black lightens', async () => {
+  const page = await drawOne('0 0 0 0.5 k 0 0 144 72 re f /G0 gs 0 0 72 72 re f /G1 gs 72 0 72 72 re f', { ExtGState: { G0: { BM: 'Multiply' }, G1: { BM: 'Screen' } } });
+  closeTo(page.inksAt(30, 30), [0, 0, 0, 191.5], 1);
+  closeTo(page.inksAt(100, 30), [0, 0, 0, 64], 1);
+});
+
+test('an isolated group with an alpha is painted as one thing: where its shapes overlap it is no darker', async () => {
+  const pages = (doc) => [{
+    content: '/G0 gs /Fm0 Do',
+    resources: {
+      ExtGState: { G0: { ca: 0.5 } },
+      XObject: { Fm0: form(doc, '0 0 0 1 k 0 0 60 72 re f 40 0 60 72 re f', { Group: { S: 'Transparency', I: true, CS: 'DeviceCMYK' } }) },
+    },
+  }];
+  const [page] = await draw(pages);
+  assert.deepEqual([page.inksAt(20, 30), page.inksAt(50, 30), page.inksAt(80, 30), page.inksAt(120, 30)], [[0, 0, 0, 128], [0, 0, 0, 128], [0, 0, 0, 128], [0, 0, 0, 0]]);
+});
+
+test('a group that would have to mix with what is under it while it is drawn, or knock out, is refused', async () => {
+  const withGroup = (group) => (doc) => [{ content: '/G0 gs /Fm0 Do', resources: { ExtGState: { G0: { ca: 0.5 } }, XObject: { Fm0: form(doc, '0 0 0 1 k 0 0 60 72 re f', { Group: group }) } } }];
+  await assert.rejects(draw(withGroup({ S: 'Transparency' })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: non-isolated group that needs compositing is not supported/ });
+  await assert.rejects(draw(withGroup({ S: 'Transparency', I: true, K: true })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: knockout group is not supported/ });
+});
+
+test('a form is drawn through its matrix and clipped to its box', async () => {
+  const pages = (doc) => [{
+    content: '/Fm0 Do',
+    resources: { XObject: { Fm0: form(doc, '0 1 0 0 k 0 0 144 72 re f', { BBox: [0, 0, 10, 10], Matrix: [2, 0, 0, 2, 30, 20] }) } },
+  }];
+  const [page] = await draw(pages);
+  // The box 10 by 10 becomes 20 by 20 at 30, 20: rows 32 to 51.
+  assert.deepEqual([page.inksAt(30, 51), page.inksAt(49, 32), page.inksAt(29, 40), page.inksAt(50, 40), page.inksAt(40, 31), page.inksAt(40, 52)], [[0, 255, 0, 0], [0, 255, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+});
+
+test('a soft mask lets through as much paint as its group is light', async () => {
+  const pages = (doc) => {
+    const group = form(doc, '0.5 g 0 0 72 72 re f 1 g 72 0 36 72 re f', { Group: { S: 'Transparency', I: true, CS: 'DeviceGray' } });
+    return [{ content: '/G0 gs 0 0 0 1 k 0 0 144 72 re f', resources: { ExtGState: { G0: { SMask: { Type: 'Mask', S: 'Luminosity', G: group } } } } }];
+  };
+  const [page] = await draw(pages);
+  closeTo(page.inksAt(30, 30), [0, 0, 0, 127.5], 1);
+  assert.deepEqual(page.inksAt(90, 30), [0, 0, 0, 255]);
+  // Where the group painted nothing the mask is black: nothing shows.
+  assert.deepEqual(page.inksAt(130, 30), [0, 0, 0, 0]);
+});
+
+test('an image keeps its inks and its top row at the top, and a soft mask on it makes it part transparent', async () => {
+  // Four pixels: cyan and magenta above yellow and black.
+  const quarters = [255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255];
+  const pages = (doc) => {
+    const mask = image(doc, 1, 1, 'DeviceGray', [128]);
+    return [
+      { content: 'q 144 0 0 72 0 0 cm /Im0 Do Q', resources: { XObject: { Im0: image(doc, 2, 2, 'DeviceCMYK', quarters) } } },
+      { content: 'q 144 0 0 72 0 0 cm /Im0 Do Q', resources: { XObject: { Im0: image(doc, 2, 2, 'DeviceCMYK', quarters, { SMask: mask }) } } },
+      { content: 'q 144 0 0 72 0 0 cm /Im0 Do Q', resources: { XObject: { Im0: image(doc, 2, 1, 'DeviceGray', [0, 255]) } } },
+    ];
+  };
+  const [plain, masked, grey] = await draw(pages);
+  // The middle of each quarter of the page is the middle of one pixel of the image.
+  // A dot is read at its own middle, half a point off, so a little of the neighbours comes in.
+  closeTo(plain.inksAt(36, 18), [255, 0, 0, 0], 8);
+  closeTo(plain.inksAt(108, 18), [0, 255, 0, 0], 8);
+  closeTo(plain.inksAt(36, 54), [0, 0, 255, 0], 8);
+  closeTo(plain.inksAt(108, 54), [0, 0, 0, 255], 8);
+  // Drawn larger than it is, the image goes softly from one pixel to the next: halfway, half of each.
+  closeTo(plain.inksAt(72, 18), [128, 128, 0, 0], 8);
+  closeTo(plain.inksAt(36, 36), [128, 0, 128, 0], 8);
+  // At the edge of the page the image is its own edge pixel, not a mix with the paper.
+  closeTo(plain.inksAt(0, 0), [255, 0, 0, 0], 0);
+  closeTo(masked.inksAt(36, 18), [128, 0, 0, 0], 4);
+  // A grey image is black ink only.
+  closeTo(grey.inksAt(36, 36), [0, 0, 0, 255], 4);
+  closeTo(grey.inksAt(108, 36), [0, 0, 0, 0], 4);
+});
+
+test('an image drawn smaller than it is takes the mean of the pixels under each dot', async () => {
+  // A chessboard of 16 by 16 black and white pixels on a square of 4 points: each dot covers 16 of them, half black.
+  const board = [];
+  for (let y = 0; y < 16; y += 1) for (let x = 0; x < 16; x += 1) board.push((x + y) % 2 ? 255 : 0);
+  const pages = (doc) => [{ content: 'q 4 0 0 4 10 10 cm /Im0 Do Q', resources: { XObject: { Im0: image(doc, 16, 16, 'DeviceGray', board) } } }];
+  const [page] = await draw(pages);
+  for (const [x, y] of [[10, 58], [13, 61], [11, 60]]) closeTo(page.inksAt(x, y), [0, 0, 0, 127.5], 3, `${x},${y}`);
+  assert.deepEqual(page.inksAt(14, 60), [0, 0, 0, 0]);
+});
+
+test('a stencil mask is painted with the fill colour where its bits say, and an inline image is read from the content', async () => {
+  const pages = (doc) => [{
+    content: [
+      '0 1 0 0 k q 40 0 0 20 0 0 cm /Im0 Do Q',
+      // An inline image of two grey pixels, as hexadecimal text: black, then white.
+      'q 40 0 0 20 100 0 cm BI /W 2 /H 1 /BPC 8 /CS /G /F /AHx ID 00FF> EI Q',
+    ].join('\n'),
+    resources: { XObject: { Im0: doc.context.register(doc.context.flateStream(Uint8Array.from([0b01000000]), { Type: 'XObject', Subtype: 'Image', Width: 2, Height: 1, ImageMask: true, BitsPerComponent: 1 })) } },
+  }];
+  const [page] = await draw(pages);
+  // A 0 bit paints: the left half is magenta, the right half is left as it was.
+  closeTo(page.inksAt(10, 60), [0, 255, 0, 0], 8);
+  closeTo(page.inksAt(30, 60), [0, 0, 0, 0], 8);
+  assert.deepEqual([page.inksAt(2, 60), page.inksAt(38, 60), page.inksAt(41, 60)], [[0, 255, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+  closeTo(page.inksAt(105, 60), [0, 0, 0, 255], 4);
+  closeTo(page.inksAt(135, 60), [0, 0, 0, 0], 4);
+});
+
+test('a tiling pattern repeats its tile over the shape it fills', async () => {
+  const pages = (doc) => {
+    const tile = doc.context.register(doc.context.flateStream('0 0 0 1 k 0 0 5 5 re f', { Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 10, 10], XStep: 10, YStep: 10, Resources: {} }));
+    return [{ content: '/Pattern cs /P0 scn 20 20 40 40 re f', resources: { Pattern: { P0: tile } } }];
+  };
+  const [page] = await draw(pages);
+  // Tiles start at the origin of the page: a black square in the bottom left quarter of each 10 by 10 cell.
+  assert.deepEqual([page.inksAt(22, 49), page.inksAt(27, 49), page.inksAt(22, 44), page.inksAt(32, 49), page.inksAt(52, 29), page.inksAt(57, 29)], [[0, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 255], [0, 0, 0, 255], [0, 0, 0, 0]]);
+  // Nothing outside the shape.
+  assert.deepEqual([page.inksAt(12, 49), page.inksAt(62, 49)], [[0, 0, 0, 0], [0, 0, 0, 0]]);
+});
+
+test('letters are smoothed at their edges and shapes are not', async () => {
+  // The same bar twice, a quarter of a pixel off the grid: once as the glyph of a Type 3 font, once as a rectangle.
+  const page = await drawOne('0 0 0 1 k BT /F1 20 Tf 20.25 20.25 Td (a) Tj ET 60.25 20.25 10 14 re f');
+  const levels = (x0, x1) => {
+    const found = new Set();
+    for (let y = 30; y < 60; y += 1) for (let x = x0; x < x1; x += 1) found.add(page.inksAt(x, y)[3]);
+    return [...found].sort((a, b) => a - b);
+  };
+  const glyph = levels(15, 35);
+  assert.ok(glyph.includes(0) && glyph.includes(255));
+  assert.ok(glyph.some((level) => level > 0 && level < 255), `the glyph has edges between paper and ink: ${glyph}`);
+  assert.deepEqual(levels(55, 75), [0, 255]);
+  // The glyph is 0.5 em wide and 0.7 em high: 10 by 14 points at 20 points.
+  assert.deepEqual(page.inksAt(25, 45), [0, 0, 0, 255]);
+});
+
+test('text moves on by the width of each glyph, and the spacing and the leading are followed', async () => {
+  // Widths are 0.6 em: at 10 points a glyph every 6 points, each 5 wide. With 2 points of character spacing, every 8.
+  const page = await drawOne('0 0 0 1 k BT /F1 10 Tf 10 50 Td (aa) Tj 12 TL T* 2 Tc (aa) Tj ET');
+  const row = (y) => Array.from({ length: 30 }, (_, i) => (page.inksAt(10 + i, y)[3] === 255 ? '#' : '.')).join('');
+  assert.equal(row(18), '#####.#####...................');
+  assert.equal(row(30), '#####...#####.................');
+});
+
+test('a page turned by /Rotate is drawn turned', async () => {
+  const [page] = await draw([{ content: '0 0 0 1 k 0 0 20 10 re f', rotate: 90 }]);
+  assert.deepEqual([page.width, page.height], [72, 144]);
+  // Turned a quarter clockwise, the bottom left corner of the page is at the top left.
+  assert.deepEqual([page.inksAt(2, 2), page.inksAt(9, 19), page.inksAt(10, 2), page.inksAt(2, 20), page.inksAt(60, 130)], [[0, 0, 0, 255], [0, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+});
+
+test('an image whose filter or colour the engine does not read is refused by name', async () => {
+  const withImage = (entries, samples = [0, 0, 0]) => (doc) => [{ content: '/G0 gs q 144 0 0 72 0 0 cm /Im0 Do Q', resources: { ExtGState: { G0: { ca: 0.5 } }, XObject: { Im0: image(doc, 1, 1, 'DeviceGray', samples, entries) } } }];
+  await assert.rejects(draw(withImage({ Filter: 'JPXDecode' })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: image filter JPXDecode is not supported/ });
+  await assert.rejects(draw(withImage({ ColorSpace: [n('Lab'), { WhitePoint: [0.96, 1, 0.82] }] })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: Lab colour space is not supported/ });
+  await assert.rejects(draw(withImage({ ColorSpace: 'DeviceRGB' })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: RGB colour / });
+  await assert.rejects(draw(withImage({ BitsPerComponent: 16, SMaskInData: 1 })), { code: 'RASTER_UNSUPPORTED', message: /^Page 1: SMaskInData is not supported/ });
+});

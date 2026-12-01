@@ -72,7 +72,7 @@ export function jsonReport({ report, exported, format, files, exitCode }) {
 }
 
 /**
- * What --json prints when a run fails: wrong usage, a file that cannot be read, a format without Ghostscript.
+ * What --json prints when a run fails: wrong usage, a file that cannot be read, a page the engine refuses.
  * The field code is the code of the error (see ERROR_CODES) for a failure the tool explains itself, and null for any
  * other failure, so the field is always there.
  * @param {string} message  One plain sentence.

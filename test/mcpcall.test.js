@@ -27,6 +27,7 @@ test('toArgv asks for the JSON report and the check, and puts the page and the f
     toArgv({ output: 'out.tif', input: '<p>-x</p>', dpi: 600, format: 'tiff', bleed: 3, colours: 'classic', underlay: [3, 2, 2.5], profile: '/p/printer.icc' }),
     ['--json', '--check', '--profile=/p/printer.icc', '--underlay=3,2,2.5', '--colours=classic', '--bleed=3', '--format=tiff', '--dpi=600', '--', '<p>-x</p>', 'out.tif'],
   );
+  assert.ok(toArgv({ input: 'a.html', output: 'a.pdf', format: 'x1a', engine: 'ghostscript' }).includes('--engine=ghostscript'));
   // A value out of range is passed on: the command line is the one that explains it.
   assert.ok(toArgv({ input: 'a.html', output: 'a.pdf', bleed: -3 }).includes('--bleed=-3'));
 });
@@ -38,10 +39,11 @@ test('toArgv refuses a missing, unknown or mistyped argument in one plain senten
     [{ output: 'a.pdf' }, 'input is the page to print: the path of an HTML file, a URL, or HTML markup.'],
     [{ input: '', output: 'a.pdf' }, 'input is the page to print: the path of an HTML file, a URL, or HTML markup.'],
     [{ input: 'a.html' }, 'output is the path of the file to write, such as poster.pdf.'],
-    [{ input: 'a.html', output: 'a.pdf', html: '<p>' }, 'There is no argument called "html". The arguments are input, output, profile, underlay, colours, bleed, format, dpi.'],
+    [{ input: 'a.html', output: 'a.pdf', html: '<p>' }, 'There is no argument called "html". The arguments are input, output, profile, underlay, colours, bleed, format, dpi, engine.'],
     [{ input: 'a.html', output: 'a.pdf', profile: 3 }, 'profile is a string that is not empty.'],
     [{ input: 'a.html', output: 'a.pdf', colours: '' }, 'colours is a string that is not empty.'],
     [{ input: 'a.html', output: 'a.pdf', format: ['x4'] }, 'format is a string that is not empty.'],
+    [{ input: 'a.html', output: 'a.pdf', engine: true }, 'engine is a string that is not empty.'],
     [{ input: 'a.html', output: 'a.pdf', bleed: '3' }, 'bleed is a number.'],
     [{ input: 'a.html', output: 'a.pdf', dpi: Number.NaN }, 'dpi is a number.'],
     [{ input: 'a.html', output: 'a.pdf', underlay: [3, 2] }, 'underlay is three percentages, such as [3, 2, 2].'],
