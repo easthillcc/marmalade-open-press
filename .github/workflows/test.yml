@@ -1,7 +1,9 @@
 # Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
 #
-# Runs npm test on Node 22: on Linux and macOS with Ghostscript, and once on Linux without it,
-# to prove that PDF/X-4 still needs nothing else and that the other formats fail politely.
+# Runs npm test on Node 22: on Linux and macOS with Ghostscript, and once on Linux without it.
+# The row without Ghostscript proves that every format needs nothing else: there the native engine
+# makes PDF/X-1a, PDF/X-3 and TIFF, and their files are checked, while the tests of --engine ghostscript
+# skip and its "not installed" paths are tested.
 # It also proves that the type declarations still emit. A Windows row runs without Ghostscript: the
 # tool has never been run there, so that row is experimental and cannot turn the workflow red.
 # The release workflow calls this file before it publishes.
@@ -73,6 +75,7 @@ jobs:
       - name: Test
         run: npm test
         env:
-          # Without Ghostscript, the tool is pointed at a program that does not exist,
-          # so the Ghostscript tests skip and the "not installed" paths are tested.
+          # Without Ghostscript, the tool is pointed at a program that does not exist, so the tests of
+          # the Ghostscript engine skip and its "not installed" paths are tested. Every other test runs:
+          # the native engine is the default, so x1a, x3 and tiff are made and checked in this row too.
           OPEN_PRESS_GS: ${{ !matrix.ghostscript && 'no-such-ghostscript' || '' }}

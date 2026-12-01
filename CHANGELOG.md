@@ -2,6 +2,39 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
+## 1.3.0
+
+PDF/X-1a, PDF/X-3 and TIFF without Ghostscript. This changes what these three formats come out as, so read on before you send one to a printer who has seen the old ones.
+
+What changed:
+
+- `--format x1a`, `x3` and `tiff` are now made by an engine that is part of this tool, the native engine. Nothing else has to be installed, and no other program is started. Ghostscript is no longer looked for, and a machine without it writes every format.
+- `--engine <native|ghostscript>` chooses the engine. `native` is the default. The library has the same option, `exportAs(pdf, format, { engine })`, and the MCP tool the same argument, `engine`. The environment variable `OPEN_PRESS_ENGINE` sets the default for runs that give none; the flag and the option win. A value that is not an engine is refused, and `--engine` with PDF/X-4 is refused as `--dpi` is.
+- The native engine draws what Chromium prints. A PDF feature it does not draw is refused: exit code 2, the new error code `RASTER_UNSUPPORTED`, and one line that names the feature, the page and the way out, such as `Page 2: overprint is not supported by the native engine. Use Ghostscript for this file: --engine ghostscript on the command line, engine: 'ghostscript' in the library and the tool.` Nothing is written for that run. The tool never changes engine by itself. `docs/limits.md` lists what is refused.
+- The report says who did the work. `--check` prints `written by Marmalade Open Press` or `drawn by Marmalade Open Press` for the native engine, and `Ghostscript` with its version, as before, for Ghostscript. The JSON report and the report of `exportAs` gain `export.engine`, `native` or `ghostscript`. `export.ghostscript` is still there: the version when Ghostscript did the work, and now `null` when it did not.
+- A page of more than 40 million pixels, a little more than A2 at 300 dpi, is drawn in bands and never held whole.
+- The engine includes an interpreter for the TrueType instruction set (`src/raster/hinting.js`). A font whose program uses an instruction the interpreter does not run is drawn from its exact outline; a glyph whose own program fails is drawn from its exact outline alone.
+
+To get the old behaviour:
+
+- Add `--engine ghostscript`, or `engine: 'ghostscript'` in the library and the MCP tool, or set `OPEN_PRESS_ENGINE=ghostscript` once. Ghostscript must then be installed, as before. That path is the code of 1.2.0, unchanged: the same arguments to Ghostscript, the same messages, `GHOSTSCRIPT_MISSING` when it is not there.
+
+What is different in the files of the default engine:
+
+- PDF/X-1a and PDF/X-3: a page without transparency keeps its content exactly as the PDF/X-4 had it, number for number. Ghostscript rewrote it, and an ink could move by a tenth of a percent. In PDF/X-1a a colour that named the output profile is written as plain DeviceCMYK or DeviceGray with the same numbers. A page with transparency is still one CMYK image of the whole page, text included.
+- The pixels of a drawn page are not those of Ghostscript, but text is drawn its way. Text in TrueType fonts is fitted to the pixel grid by the fonts' own instructions, as Ghostscript does, so stems have the same whole-pixel widths and letters sit on the same pixels (a letter's origin is rounded to 1/256 of a pixel, then to the nearest whole pixel, as Ghostscript does); the edges are filled with exact coverage, so they can still differ by a level or two. The glyphs of Type 3 fonts (the outline of stroked text, some bold and system fonts) are drawn in cells as Ghostscript does, so that thin outlines keep their ink. A photograph drawn smaller or larger than it is, is filtered, where Ghostscript mostly took the nearest pixel. Shapes are not smoothed, as before, and the engine follows Ghostscript's rules for which pixels a fill, a line, a curve and the edge of an image paint, measured on Ghostscript's own pages. The inks are the same: black stays on the black plate, and the profile is embedded, not applied.
+- Where Ghostscript departs from the PDF, the engine follows the PDF. A line of text too long for a box with `overflow: hidden` is cut at the box, last letter included, where Ghostscript draws that letter whole. A repeating gradient with hard stops has all its stripes. An image in a repeated background sits where the PDF puts it, not one pixel up and to the left. `docs/limits.md` has the list.
+- On pages that were not used to tune the engine, text still differs from Ghostscript's in places: a font that carries no instructions is drawn from its exact outline, and in a font that has them a letter here and there has an edge one pixel away. `docs/limits.md` says what was measured.
+- TIFF pages are compressed with Deflate, not LZW, and their Software tag names this tool alone.
+- If RGB is left in the PDF/X-4, the native engine refuses the three formats, where Ghostscript converted what was left through the profile.
+- PDF/X-4 is as it was: no ink, box or PDF/X key has moved.
+
+Around the code:
+
+- The engine is in `src/raster/`, `src/flattennative.js` and `src/rasterisenative.js`, written from the public specifications of PDF, TIFF, JPEG and TrueType. The three dependencies are as they were.
+- The CI row without Ghostscript now makes and checks the three formats. The Docker image keeps its Ghostscript, for `--engine ghostscript`, and its workflow runs the poster with both engines.
+- `examples/poster-x1a.pdf` is made by the native engine.
+
 ## 1.2.0
 
 For those who build on it: types, error codes, a room for the assistant, and a kitchen in a box.

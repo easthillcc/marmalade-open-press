@@ -26,10 +26,10 @@ export function toArgv(args) {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The arguments are one object, with at least input and output.');
   const unknown = Object.keys(args).find((key) => !NAMES.includes(key));
   if (unknown !== undefined) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `There is no argument called "${unknown}". The arguments are ${NAMES.join(', ')}.`);
-  const { input, output, profile, underlay, colours, bleed, format, dpi } = args;
+  const { input, output, profile, underlay, colours, bleed, format, dpi, engine } = args;
   if (!isText(input)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'input is the page to print: the path of an HTML file, a URL, or HTML markup.');
   if (!isText(output)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'output is the path of the file to write, such as poster.pdf.');
-  for (const [name, value] of Object.entries({ profile, colours, format })) {
+  for (const [name, value] of Object.entries({ profile, colours, format, engine })) {
     if (value !== undefined && !isText(value)) throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `${name} is a string that is not empty.`);
   }
   for (const [name, value] of Object.entries({ bleed, dpi })) {
@@ -39,7 +39,7 @@ export function toArgv(args) {
     throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'underlay is three percentages, such as [3, 2, 2].');
   }
   // Each value is joined to its option with "=", so that one that starts with a minus sign is not taken for an option.
-  const options = { profile, underlay: underlay?.join(','), colours, bleed, format, dpi };
+  const options = { profile, underlay: underlay?.join(','), colours, bleed, format, dpi, engine };
   const given = Object.entries(options).filter(([, value]) => value !== undefined);
   return ['--json', '--check', ...given.map(([name, value]) => `--${name}=${value}`), '--', input, output];
 }

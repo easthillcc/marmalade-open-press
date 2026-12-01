@@ -111,14 +111,33 @@ It is the same `convert`, with the same options and the same report.
 
 ## `exportAs`
 
-`exportAs(pdfX4, format, options)` takes the bytes that `convert` returned, a format from `FORMATS` (`'x4'`, `'x1a'`, `'x3'`, `'tiff'`) and one option, `dpi`, which is `300` by default. It returns `files` and a `report`. `files` holds one PDF, or one TIFF per page. With `'x4'` it gives the same bytes back and needs no Ghostscript. The other formats need it; see [Output formats](output-formats.md#ghostscript).
+`exportAs(pdfX4, format, options)` takes the bytes that `convert` returned, a format from `FORMATS` (`'x4'`, `'x1a'`, `'x3'`, `'tiff'`) and two options. It returns `files` and a `report`. `files` holds one PDF, or one TIFF per page. With `'x4'` it gives the same bytes back.
+
+| Option | Meaning |
+|---|---|
+| `dpi` | The resolution of TIFF pages and of flattened pages. `300` by default, from 72 to 2400. |
+| `engine` | What makes the other formats: `'native'`, the default, which needs nothing else, or `'ghostscript'`, which needs Ghostscript on the machine. Without the option, the environment variable `OPEN_PRESS_ENGINE` is read, and then `'native'` is used. |
 
 ```js
-import { exportAs, findTransparency } from 'marmalade-open-press';
+import { exportAs, findTransparency, OpenPressError, ERROR_CODES } from 'marmalade-open-press';
 
 const { files, report } = await exportAs(pdf, 'x1a', { dpi: 600 });
 const pages = await findTransparency(pdf);
 ```
+
+The native engine refuses a PDF that holds something it does not draw. `exportAs` then throws an `OpenPressError` with the code `RASTER_UNSUPPORTED`, whose message names the feature and the page, and returns nothing. It never falls back to Ghostscript by itself, because the two engines do not give the same pixels. To do so yourself:
+
+```js
+let result;
+try {
+  result = await exportAs(pdf, 'tiff');
+} catch (error) {
+  if (!(error instanceof OpenPressError) || error.code !== ERROR_CODES.RASTER_UNSUPPORTED) throw error;
+  result = await exportAs(pdf, 'tiff', { engine: 'ghostscript' });
+}
+```
+
+[Output formats](output-formats.md#the-two-engines) says what differs between the two, and [Limits](limits.md#the-native-engine) what the native engine refuses.
 
 The `report` of `exportAs` has these fields:
 
@@ -127,13 +146,14 @@ The `report` of `exportAs` has these fields:
 | `format` | The format written. |
 | `pages` | The number of pages. |
 | `dpi` | The resolution used, or `null` for `x4`. |
-| `ghostscript` | The version of Ghostscript that did the work, or `null` for `x4`. |
+| `engine` | What made the files: `'native'` or `'ghostscript'`. `null` for `x4`. |
+| `ghostscript` | The version of Ghostscript, when Ghostscript did the work. Otherwise `null`. |
 | `transparency` | One entry per page, with `page` and `kinds`. The kinds are `opacity`, `blend mode`, `soft mask` and `transparency group`. An empty list means the page has none. |
 | `pixels` | For `x1a` and `x3`, one entry per page: `flattened`, `share` (the part of the page the image covers, from 0 to 1), `textLost` and `imagesAdded`. Empty for the other formats. |
 
 ## `findTransparency`
 
-`findTransparency(pdfBytes)` returns the same `transparency` list for any PDF, without Ghostscript. It is the question to ask before choosing a format.
+`findTransparency(pdfBytes)` returns the same `transparency` list for any PDF, with no engine at work. It is the question to ask before choosing a format.
 
 ## Errors
 
@@ -160,12 +180,13 @@ try {
 | `PAGE_TIMEOUT` | The page did not finish loading within the timeout. |
 | `PLAYWRIGHT_MISSING` | The `playwright` package is not installed. |
 | `CHROMIUM_MISSING` | Playwright is there, but its Chromium browser is not installed. |
-| `GHOSTSCRIPT_MISSING` | Ghostscript is not installed, and the format asked for needs it. |
+| `GHOSTSCRIPT_MISSING` | The engine `ghostscript` was asked for, and Ghostscript is not installed. |
 | `GHOSTSCRIPT_FAILED` | Ghostscript is there but did not do its work: a broken install, or a run that failed. |
 | `INVALID_PROFILE` | The ICC profile cannot be read, is not a CMYK profile, or is not given as a path or as bytes. |
 | `INVALID_COLOUR_TABLE` | The colour table is missing, is not valid JSON, or has an entry that is not valid. |
 | `INVALID_PDF` | The PDF given to `exportAs` is not one that `convert` wrote. |
 | `OUTSIDE_ROOT` | A path asked for by the MCP server is outside the folder it is confined to (`OPEN_PRESS_ROOT`). See [AI assistants](assistants.md#confine-the-server-to-a-folder). |
+| `RASTER_UNSUPPORTED` | The native engine does not draw something in the PDF. The message names it and its page. Nothing is written; the engine `ghostscript` is the way out. |
 | `OUTPUT_NOT_WRITTEN` | The command line cannot write the output, because its folder does not exist. |
 
 A failure the tool has no code for, such as an unreadable PDF handed to `convert`, is an ordinary `Error`. The command line puts the code in its `--json` failure, and the MCP server in its result; both give `null` when there is none. See [The report as JSON](cli.md#the-report-as-json).

@@ -51,7 +51,7 @@ open-press examples/poster.html examples/poster.pdf --bleed 3 --json
 ```json
 {
   "tool": "Marmalade Open Press",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "ok": true,
   "exitCode": 0,
   "format": "x4",
@@ -90,9 +90,29 @@ The tool prints it with one value per line; it is folded here to save paper. Mos
 | `format`, `files` | The format, and the files written, as absolute paths. |
 | `rgbLeft` | What is still RGB, by name. Empty when all is well. |
 | `warnings` | Each warning as a `code` and a `message`. The codes are `stand-in-profile`, `low-resolution`, `type3-fonts` and `text-to-pixels`. |
-| `export` | For `x1a`, `x3` and `tiff`, the report of the export: transparency, and what was flattened. `null` for `x4`. |
+| `export` | For `x1a`, `x3` and `tiff`, the report of the export: the `engine` that drew the pages (`native` or `ghostscript`), `ghostscript` (its version when it did the work, otherwise `null`), transparency, and what was flattened. `null` for `x4`. |
 
 A run that fails prints `{ "tool": ..., "version": ..., "ok": false, "exitCode": 2, "error": "...", "code": "..." }`, so standard output is JSON either way. `error` is a sentence for a person. `code` is for a program: one of the [error codes](library.md#errors) when the tool explains the failure itself, and `null` when it has no code, so the field is always there. A script should read `code` and never match the words of `error`. [AI assistants](assistants.md) has the whole shape.
+
+## The engine
+
+`--format x1a`, `x3` and `tiff` are made by an engine, and `--engine` says which.
+
+| Value | What it is |
+|---|---|
+| `native` | The default. Part of this tool: nothing else to install. It refuses a PDF feature it does not draw, with exit code 2, a line that names the feature and the page, and no file written. |
+| `ghostscript` | Ghostscript, which you install yourself. It is how these formats were made up to version 1.2.0. |
+
+```sh
+open-press poster.html poster.pdf --profile printer.icc --format x1a
+open-press poster.html poster.pdf --profile printer.icc --format x1a --engine ghostscript
+```
+
+The environment variable `OPEN_PRESS_ENGINE` sets the engine for runs that give no `--engine`; the flag wins. A value that is neither `native` nor `ghostscript` is refused, in the flag and in the variable. `--engine` goes with `--format x1a`, `x3` or `tiff` only, as `--dpi` does: PDF/X-4 uses no engine.
+
+The tool never changes engine by itself. The two do not give the same pixels: see [Output formats](output-formats.md#the-two-engines).
+
+Other environment variables: `OPEN_PRESS_GS` names the Ghostscript program when it is not `gs`, and `OPEN_PRESS_ROOT` confines the MCP server to a folder.
 
 ## Page size and bleed
 

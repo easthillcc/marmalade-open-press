@@ -65,13 +65,20 @@ test('x4 gives the same bytes back, with a report of the transparency, and needs
       format: 'x4',
       pages: 2,
       dpi: null,
+      engine: null,
       ghostscript: null,
       transparency: [{ page: 1, kinds: [] }, { page: 2, kinds: ['opacity'] }],
       pixels: [],
     });
   }
-  await assert.rejects(exportAs(pdf, 'x1a'), (error) => error.message === GHOSTSCRIPT_MISSING);
-  await assert.rejects(exportAs(pdf, 'tiff'), (error) => error.message === GHOSTSCRIPT_MISSING);
+});
+
+test('the Ghostscript engine without Ghostscript says how to install it', async (t) => {
+  withoutGhostscript(t);
+  const pdf = await x4();
+  for (const format of ['x1a', 'x3', 'tiff']) {
+    await assert.rejects(exportAs(pdf, format, { engine: 'ghostscript' }), (error) => error.message === GHOSTSCRIPT_MISSING && error.code === 'GHOSTSCRIPT_MISSING');
+  }
 });
 
 test('a format or a resolution that makes no sense is refused before any work', async () => {
@@ -90,8 +97,8 @@ test('a PDF that convert did not write is refused for the other formats', async 
   await assert.rejects(exportAs(await plain.save(), 'x1a'), { code: 'INVALID_PDF' });
 });
 
-test('x1a is a PDF/X-1a in PDF 1.3 that keeps the page without transparency as it was', { skip: !hasGhostscript }, async () => {
-  const { files, report } = await exportAs(await x4(), 'x1a');
+test('with Ghostscript, x1a is a PDF/X-1a in PDF 1.3 that keeps the page without transparency as it was', { skip: !hasGhostscript }, async () => {
+  const { files, report } = await exportAs(await x4(), 'x1a', { engine: 'ghostscript' });
   assert.equal(files.length, 1);
   assert.equal(Buffer.from(files[0].subarray(0, 8)).toString('latin1'), '%PDF-1.3');
   const doc = await load(files[0]);
@@ -125,6 +132,7 @@ test('x1a is a PDF/X-1a in PDF 1.3 that keeps the page without transparency as i
     format: 'x1a',
     pages: 2,
     dpi: 300,
+    engine: 'ghostscript',
     ghostscript: await ghostscriptVersion(),
     transparency: [{ page: 1, kinds: [] }, { page: 2, kinds: ['opacity'] }],
     pixels: [
@@ -134,8 +142,8 @@ test('x1a is a PDF/X-1a in PDF 1.3 that keeps the page without transparency as i
   });
 });
 
-test('x3 is a PDF/X-3 in PDF 1.3, flattened at the resolution asked for', { skip: !hasGhostscript }, async () => {
-  const { files, report } = await exportAs(await x4(), 'x3', { dpi: 150 });
+test('with Ghostscript, x3 is a PDF/X-3 in PDF 1.3, flattened at the resolution asked for', { skip: !hasGhostscript }, async () => {
+  const { files, report } = await exportAs(await x4(), 'x3', { dpi: 150, engine: 'ghostscript' });
   assert.equal(Buffer.from(files[0].subarray(0, 8)).toString('latin1'), '%PDF-1.3');
   const doc = await load(files[0]);
   const info = infoOf(doc);
@@ -149,8 +157,8 @@ test('x3 is a PDF/X-3 in PDF 1.3, flattened at the resolution asked for', { skip
   assert.equal(image.dict.lookup(n('Height')).asNumber(), 150);
 });
 
-test('tiff is one CMYK TIFF per page, with the profile inside and the black on its own plate', { skip: !hasGhostscript }, async () => {
-  const { files, report } = await exportAs(await x4(), 'tiff', { dpi: 100 });
+test('with Ghostscript, tiff is one CMYK TIFF per page, with the profile inside and the black on its own plate', { skip: !hasGhostscript }, async () => {
+  const { files, report } = await exportAs(await x4(), 'tiff', { dpi: 100, engine: 'ghostscript' });
   assert.equal(files.length, 2);
   for (const file of files) {
     const meta = await sharp(file).metadata();
@@ -177,6 +185,7 @@ test('tiff is one CMYK TIFF per page, with the profile inside and the black on i
     format: 'tiff',
     pages: 2,
     dpi: 100,
+    engine: 'ghostscript',
     ghostscript: await ghostscriptVersion(),
     transparency: [{ page: 1, kinds: [] }, { page: 2, kinds: ['opacity'] }],
     pixels: [],

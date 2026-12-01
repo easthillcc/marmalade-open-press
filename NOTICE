@@ -22,8 +22,8 @@ What the software writes into its output
     (https://marmalade.family)". A page drawn by the software's own render
     step also names it as the Creator, as "Marmalade Open Press <version>,
     with Chromium". Every TIFF page names it in the Software tag, next to
-    Ghostscript. This is the ordinary way a file records the program that
-    made it. Nothing is sent anywhere: the software makes no network request
+    Ghostscript when Ghostscript drew the page. This is the ordinary way a
+    file records the program that made it. Nothing is sent anywhere: the software makes no network request
     of its own, apart from the page you ask it to open.
 
 Third-party software
@@ -35,10 +35,15 @@ Third-party software
     - Playwright, Apache License 2.0, which downloads Chromium separately
     - sharp, Apache License 2.0, with libvips under the LGPL 3.0 or later
 
-    The PDF/X-1a, PDF/X-3 and TIFF formats use Ghostscript, if it is
-    installed on the machine. Ghostscript is a separate program under the
-    GNU Affero General Public License. It is not part of this package and is
-    not distributed with it.
+    The PDF/X-1a, PDF/X-3 and TIFF formats are made by code of this
+    package (src/raster/, src/flattennative.js), written for it from the
+    public specifications of PDF, TIFF, JPEG and TrueType. It includes no
+    code from Ghostscript or from any other renderer.
+
+    The same formats can be made with Ghostscript instead, when the engine
+    "ghostscript" is asked for and Ghostscript is installed on the machine.
+    Ghostscript is a separate program under the GNU Affero General Public
+    License. It is not part of this package and is not distributed with it.
 
     Without --profile, the software uses the CMYK profile that libvips
     carries as a stand-in, "Chemical proof", and embeds it in the PDF as the

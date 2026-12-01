@@ -6,12 +6,12 @@ title: Marmalade Open Press
 abstract: >-
   A Node tool and library that turns an HTML page into a print-ready CMYK PDF/X-4,
   converted through the printer's ICC profile, with greys and blacks on the black plate alone
-  and an optional rich-black underlay. It also writes PDF/X-1a, PDF/X-3 and CMYK TIFF through Ghostscript.
+  and an optional rich-black underlay. It also writes PDF/X-1a, PDF/X-3 and CMYK TIFF, with its own engine or through Ghostscript.
   Made by Marmalade, the app that turns a family's week into a printed magazine.
 authors:
   - name: East Hill
     website: https://marmalade.family
-version: 1.2.0
+version: 1.3.0
 license: MIT
 repository-code: https://github.com/easthillcc/marmalade-open-press
 url: https://github.com/easthillcc/marmalade-open-press

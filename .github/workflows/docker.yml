@@ -1,7 +1,8 @@
 # Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
 #
-# Builds the Dockerfile and runs the example poster in it, once as PDF/X-4 and once as PDF/X-1a, so that
-# the image, with its Ghostscript built from source, is known to work. Nothing is pushed and nobody logs in.
+# Builds the Dockerfile and runs the example poster in it: as PDF/X-4, as PDF/X-1a with the native engine,
+# and as PDF/X-1a with --engine ghostscript, so that the image, with its Ghostscript built from source, is
+# known to work with both engines. Nothing is pushed and nobody logs in.
 # It runs only when something the image is made of changes.
 
 name: docker
@@ -76,7 +77,11 @@ jobs:
       - name: Run the poster as PDF/X-1a
         run: docker run --rm -v "$PWD/work:/work" open-press:ci poster.html poster-x1a.pdf --bleed 3 --format x1a --check
 
-      - name: Check that both files were written
+      - name: Run the poster as PDF/X-1a with Ghostscript
+        run: docker run --rm -v "$PWD/work:/work" open-press:ci poster.html poster-x1a-gs.pdf --bleed 3 --format x1a --engine ghostscript --check
+
+      - name: Check that the files were written
         run: |
           test -s work/poster-x4.pdf
           test -s work/poster-x1a.pdf
+          test -s work/poster-x1a-gs.pdf

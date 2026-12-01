@@ -7,37 +7,47 @@ import { writeFile } from 'node:fs/promises';
 import { ERROR_CODES, OpenPressError } from './errors.js';
 import { FORMATS, MAX_DPI, MIN_DPI } from './export.js';
 import { GHOSTSCRIPT_MISSING, ghostscriptVersion } from './ghostscript.js';
+import { ENGINES, engineOf } from './rasterisenative.js';
 import { numberedNames } from './tiff.js';
 
 /** A TIFF goes by .tif or .tiff, in either case. */
 const TIFF_NAME = /[.]tiff?$/i;
 
 /**
- * Reads --format and --dpi, and checks them against the output name and the machine.
+ * Reads --format, --dpi and --engine, and checks them against the output name and the machine.
  * It runs before anything is rendered, so a bad value or a missing Ghostscript costs no time.
  *
- * @param {{format?: string, dpi?: string}} values  The flags, as parseArgs returns them.
+ * @param {{format?: string, dpi?: string, engine?: string}} values  The flags, as parseArgs returns them.
  * @param {string} output  The output path given on the command line.
- * @returns {Promise<{format: import('./export.js').Format, dpi: number | undefined}>}
- *   dpi is undefined when --dpi was not given, so that exportAs uses its own default.
+ * @returns {Promise<{format: import('./export.js').Format, dpi: number | undefined, engine: import('./rasterisenative.js').Engine | undefined}>}
+ *   dpi is undefined when --dpi was not given, so that exportAs uses its own default. engine is undefined for x4,
+ *   where no engine works; otherwise it is --engine, or OPEN_PRESS_ENGINE, or the native engine.
  */
 export async function readFormat(values, output) {
   const format = values.format === undefined ? 'x4' : parseFormat(values.format);
   const dpi = values.dpi === undefined ? undefined : parseDpi(values.dpi);
 
-  // x4 is convert's own output, so a resolution has nothing to apply to.
+  // x4 is convert's own output, so a resolution has nothing to apply to, and an engine has nothing to draw.
   if (format === 'x4' && dpi !== undefined) {
     throw new OpenPressError(ERROR_CODES.INVALID_OPTION, '--dpi goes with --format x1a, x3 or tiff.');
+  }
+  if (values.engine !== undefined && !ENGINES.includes(values.engine)) {
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, `--engine takes one of ${ENGINES.join(', ')}.`);
+  }
+  if (format === 'x4' && values.engine !== undefined) {
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, '--engine goes with --format x1a, x3 or tiff.');
   }
   // A TIFF is written under numbered names, so the output must read as a .tif name.
   if (format === 'tiff' && !TIFF_NAME.test(output)) {
     throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'With --format tiff the output is a .tif name, such as poster.tif.');
   }
-  // Only x4 is built without Ghostscript, so every other format checks for it before rendering.
-  if (format !== 'x4' && (await ghostscriptVersion()) === null) {
+  if (format === 'x4') return { format, dpi, engine: undefined };
+  // The flag wins over the variable. Ghostscript is looked for only when it is the engine, and then before rendering.
+  const engine = engineOf(values.engine);
+  if (engine === 'ghostscript' && (await ghostscriptVersion()) === null) {
     throw new OpenPressError(ERROR_CODES.GHOSTSCRIPT_MISSING, GHOSTSCRIPT_MISSING);
   }
-  return { format, dpi };
+  return { format, dpi, engine };
 }
 
 /**

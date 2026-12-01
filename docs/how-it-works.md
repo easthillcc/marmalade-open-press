@@ -6,7 +6,7 @@ A tour of the kitchen, in the order the plates go out. Each step is one module i
 
 ```
 HTML or URL ──render──▶ RGB PDF ──convert──▶ CMYK PDF/X-4 ──exportAs──▶ PDF/X-1a, PDF/X-3 or CMYK TIFF
-             Chromium              pdf-lib + sharp             Ghostscript
+             Chromium              pdf-lib + sharp             the native engine, or Ghostscript
 ```
 
 ## 1. Render (`render.js`)
@@ -36,13 +36,27 @@ Four rules choose the inks of a vector colour: the colour table, white, grey on 
 
 ## 3. Export (`export.js`)
 
-For the other formats the finished PDF/X-4 is handed to Ghostscript in a scratch folder of its own, with `-dSAFER`.
+For the other formats the finished PDF/X-4 goes to an engine. `rasterisenative.js` reads which one: `--engine`, else `OPEN_PRESS_ENGINE`, else the native engine.
 
-- `flatten.js` runs `pdfwrite` with `-dPDFX`, PDF 1.3 compatibility, and the printer's profile given as both the default CMYK and the output profile, so CMYK passes through untouched. `pdfx13.js` then restores the boxes, output intent and Info keys that Ghostscript drops or rewrites.
+The native engine is in this package and starts no other program.
+
+- `flattennative.js` rewrites the PDF/X-4 as PDF 1.3 with pdf-lib. A page that names no transparency keeps its content as it is; the keys that PDF 1.3 does not know are taken out of it, and in PDF/X-1a a colour that names the output profile becomes plain DeviceCMYK or DeviceGray with the same numbers. A page that names transparency, or that PDF 1.3 cannot hold as it is, becomes one CMYK image over the exact page. What nothing names any more is dropped from the file.
+- `src/raster/` is the rasteriser that draws those images, and every page of a TIFF. `lexer.js` reads the content stream, `raster.js` runs it: the graphics state, paths, clips, text, images, gradients, patterns, soft masks, transparency groups and blend modes. `geom.js` fills shapes so that every pixel a shape touches is painted, as Ghostscript does, and builds the outline of a stroke. `font.js` reads TrueType outlines, `jpeg.js` decodes baseline JPEG, `image.js` and `colour.js` turn images and colour spaces into four inks, `pdffn.js` works out PDF functions, `blend.js` has the blend modes, and `tiff.js` writes the TIFF. All of it is written from the public specifications.
+- The pixels are the inks of the PDF. No profile is applied: the profile is embedded in the file, as in the PDF/X-4.
+- Text is smoothed: each pixel gets the share of it that the letter covers. Shapes are not, because smoothing leaves a pale seam where two shapes of one colour meet.
+- The rasteriser draws what Chromium prints and this tool converts. Anything else it refuses, by name and page (`RASTER_UNSUPPORTED`); it does not draw a guess. A page of more than 40 million pixels is drawn in bands, so that it is never held whole.
+
+With `--engine ghostscript` the PDF/X-4 is handed to Ghostscript in a scratch folder of its own, with `-dSAFER`.
+
+- `flatten.js` runs `pdfwrite` with `-dPDFX`, PDF 1.3 compatibility, and the printer's profile given as both the default CMYK and the output profile, so CMYK passes through untouched.
 - `tiff.js` runs `tiff32nc` with the same profile on both sides, and then names this tool in each page's Software tag, next to Ghostscript. The pixels and the profile are not touched.
-- `transparency.js` reads, before anything is flattened, which pages name transparency in their resources, the way Ghostscript decides. `pixels.js` compares the pages before and after to say how much of each page became an image and whether text was lost.
 
-Ghostscript is called as a separate program and is not linked or bundled. It is licensed under the AGPL by Artifex; install it yourself, or skip it and use PDF/X-4 only.
+Ghostscript is called as a separate program and is not linked or bundled. It is licensed under the AGPL by Artifex; install it yourself if you want that engine. It is never looked for otherwise.
+
+Whichever engine did the work:
+
+- `pdfx13.js` writes the boxes, the output intent and the Info keys of PDF/X-1a and PDF/X-3.
+- `transparency.js` reads, before anything is flattened, which pages name transparency in their resources. Both engines flatten by that rule. `pixels.js` compares the pages before and after to say how much of each page became an image and whether text was lost.
 
 ## 4. Check (`--check`)
 

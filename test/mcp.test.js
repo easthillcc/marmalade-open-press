@@ -69,12 +69,14 @@ test('tools/list describes the one tool for an assistant', async () => {
   assert.equal(schema.type, 'object');
   assert.deepEqual(schema.required, ['input', 'output']);
   assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(Object.keys(schema.properties), ['input', 'output', 'profile', 'underlay', 'colours', 'bleed', 'format', 'dpi']);
+  assert.deepEqual(Object.keys(schema.properties), ['input', 'output', 'profile', 'underlay', 'colours', 'bleed', 'format', 'dpi', 'engine']);
   for (const [name, property] of Object.entries(schema.properties)) {
     assert.ok(property.description.length > 40, name);
     assert.equal(/[!]|marmalade/i.test(property.description), false, name);
   }
   assert.deepEqual(schema.properties.format.enum, ['x4', 'x1a', 'x3', 'tiff']);
+  assert.deepEqual(schema.properties.engine.enum, ['native', 'ghostscript']);
+  assert.match(schema.properties.engine.description, /RASTER_UNSUPPORTED/);
   assert.match(schema.properties.profile.description, /stand-in/);
   assert.match(schema.properties.bleed.description, /trimmed off/);
   assert.deepEqual([schema.properties.dpi.minimum, schema.properties.dpi.maximum], [72, 2400]);

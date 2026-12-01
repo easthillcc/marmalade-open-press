@@ -104,20 +104,38 @@ test('with --json a failure is a JSON object too, with exit code 2', async () =>
   assert.match(usage.err, /Usage: open-press/);
 });
 
-test('--json reports a flattened page of PDF/X-1a', { skip: !hasGhostscript }, async (t) => {
+test('--json reports a flattened page of PDF/X-1a, and the version of Ghostscript when it is the engine', { skip: !hasGhostscript }, async (t) => {
   const output = join(await scratchFolder(t), 'veiled.pdf');
-  const { code, out } = await open(VEILED, output, '--json', '--format', 'x1a', '--dpi', '150');
+  const { code, out } = await open(VEILED, output, '--json', '--format', 'x1a', '--dpi', '150', '--engine', 'ghostscript');
   assert.equal(code, 0);
   const json = JSON.parse(out);
   assert.equal(json.format, 'x1a');
   assert.equal(json.export.dpi, 150);
+  assert.equal(json.export.engine, 'ghostscript');
   assert.match(json.export.ghostscript, /^\d+\.\d+/);
   assert.ok(json.export.transparency[0].kinds.includes('opacity'));
   assert.equal(json.export.pixels[0].textLost, true);
   assert.deepEqual(json.warnings.map((warning) => warning.code), ['stand-in-profile', 'text-to-pixels']);
 });
 
-test('--json lists every TIFF page by its full path', { skip: !hasGhostscript }, async (t) => {
+test('--json says which engine drew the pages: the native one by default, with no version of Ghostscript', async (t) => {
+  const output = join(await scratchFolder(t), 'veiled.pdf');
+  const { code, out } = await open(VEILED, output, '--json', '--format', 'x1a', '--dpi', '150');
+  assert.equal(code, 0);
+  const json = JSON.parse(out);
+  assert.equal(json.format, 'x1a');
+  assert.equal(json.export.dpi, 150);
+  assert.equal(json.export.engine, 'native');
+  assert.equal(json.export.ghostscript, null);
+  assert.ok(json.export.transparency[0].kinds.includes('opacity'));
+  assert.deepEqual(json.export.pixels, [{ page: 1, flattened: true, share: 1, textLost: true, imagesAdded: 1 }]);
+  assert.deepEqual(json.warnings.map((warning) => warning.code), ['stand-in-profile', 'text-to-pixels']);
+  // PDF/X-4 has no export, so no engine.
+  const x4 = JSON.parse((await open(VEILED, output, '--json')).out);
+  assert.equal(x4.export, null);
+});
+
+test('--json lists every TIFF page by its full path', async (t) => {
   const folder = await scratchFolder(t);
   const { code, out } = await open(SMALL, join(folder, 'page.tif'), '--json', '--format', 'tiff', '--dpi', '100');
   assert.equal(code, 0);

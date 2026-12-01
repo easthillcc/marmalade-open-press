@@ -37,7 +37,7 @@ function transparencyList(report) {
 }
 
 /**
- * Describes the pages that Ghostscript flattened, with the share of each page that became pixels.
+ * Describes the pages that were flattened, with the share of each page that became pixels.
  * @param {import('./export.js').ExportReport} report
  * @returns {string}
  */
@@ -50,6 +50,7 @@ function flattenedLine(report) {
 
 /**
  * Describes the images Ghostscript added to pages it did not flatten, or null when there are none.
+ * The native engine adds none: a page it does not flatten keeps what it had.
  * @param {import('./export.js').ExportReport} report
  * @returns {string | null}
  */
@@ -71,6 +72,15 @@ function textLostLine(report) {
 }
 
 /**
+ * Names what drew the pages: this tool for the native engine, Ghostscript with its version otherwise.
+ * @param {import('./export.js').ExportReport} report
+ * @returns {string}
+ */
+function engineName(report) {
+  return report.engine === 'ghostscript' ? `Ghostscript ${report.ghostscript}` : 'Marmalade Open Press';
+}
+
+/**
  * Turns the report of an export into plain lines for --check. A PDF/X-4 has nothing to add, so it gives no line.
  * @param {import('./export.js').ExportReport} report
  * @returns {string}
@@ -79,12 +89,12 @@ export function formatExportReport(report) {
   if (report.format === 'x4') return '';
 
   if (report.format === 'tiff') {
-    return `Format: CMYK TIFF, ${report.pages} ${pageWord(report.pages)} at ${report.dpi} dpi, drawn by Ghostscript ${report.ghostscript}`;
+    return `Format: CMYK TIFF, ${report.pages} ${pageWord(report.pages)} at ${report.dpi} dpi, drawn by ${engineName(report)}`;
   }
 
   // Only the lines that have something to say are kept; the first three are always there.
   const lines = [
-    `Format: ${FORMAT_NAMES[report.format]}, written by Ghostscript ${report.ghostscript}`,
+    `Format: ${FORMAT_NAMES[report.format]}, written by ${engineName(report)}`,
     `Transparency: ${transparencyList(report)}`,
     flattenedLine(report),
     imagesAddedLine(report),

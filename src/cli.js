@@ -30,8 +30,9 @@ const USAGE = [
   '  --underlay <c,m,y>               percentages of CMY kept under every grey and black, such as 3,2,2',
   '  --colours <file.json|classic>    a colour table: exact colours, printed with the inks you choose',
   '  --bleed <mm>                     bleed on every side, in millimetres (default 0)',
-  '  --format <x4|x1a|x3|tiff>        the output format (default x4); the others need Ghostscript',
+  '  --format <x4|x1a|x3|tiff>        the output format (default x4)',
   '  --dpi <n>                        resolution of TIFF pages and of flattened pages (default 300)',
+  '  --engine <native|ghostscript>    what draws the pages of x1a, x3 and tiff (default native); ghostscript needs Ghostscript',
   '  --check                          report what was converted and what to look at, and exit with 1 if RGB is left',
   '  --json                           print the whole report as one JSON object; the other lines go to the error stream',
   '  --version                        print the version',
@@ -53,6 +54,7 @@ const OPTIONS = /** @type {const} */ ({
   bleed: { type: 'string' },
   format: { type: 'string' },
   dpi: { type: 'string' },
+  engine: { type: 'string' },
   check: { type: 'boolean' },
   json: { type: 'boolean' },
   version: { type: 'boolean' },
@@ -282,10 +284,10 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
 
   try {
     const options = await readOptions(values);
-    const { format, dpi } = await readFormat(values, output);
+    const { format, dpi, engine } = await readFormat(values, output);
     const { pdf, report } = await convert(await steps.render(input, { bleed: options.bleed }), options);
     // A PDF/X-4 is written as convert made it. Any other format goes through exportAs first.
-    const exported = format === 'x4' ? null : await exportAs(pdf, format, { dpi });
+    const exported = format === 'x4' ? null : await exportAs(pdf, format, { dpi, engine });
     if (exported === null) await write(output, pdf);
     const wrote = exported === null ? `Wrote ${output}.` : await writeExport(output, exported.files, format, write);
     if (report.standIn) {
