@@ -2,7 +2,7 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
-## Not yet released
+## 1.3.0
 
 PDF/X-1a, PDF/X-3 and TIFF without Ghostscript. This changes what these three formats come out as, so read on before you send one to a printer who has seen the old ones.
 

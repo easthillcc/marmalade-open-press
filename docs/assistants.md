@@ -120,7 +120,7 @@ A run that fails prints a shorter object, with exit code 2:
 ```json
 {
   "tool": "Marmalade Open Press",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "ok": false,
   "exitCode": 2,
   "error": "Cannot read no-such-page.html.",
