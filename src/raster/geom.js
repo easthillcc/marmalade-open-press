@@ -343,6 +343,96 @@ export function fillPolygons(polygons, evenOdd, bounds, mode) {
   return { x0: left, y0: top, width, height, data };
 }
 
+/** A shape that enters a cell by less than this much of the cell does not touch it: Ghostscript's coordinates have no finer step. */
+const TOUCH_DEPTH = 0.001;
+
+/** Corners closer than this are at the same height. */
+const TOUCH_STRETCH = 1e-9;
+
+/**
+ * Finds the cells (pixels of a grid) that a shape touches at all, however little: a cell is painted in full when the
+ * shape enters it by more than a thousandth of the cell. Unlike the 'touch' rule of fillPolygons, which looks at 16
+ * sample lines, this misses no thin sliver. Between two corners of the shape the edges are straight, so the part of a
+ * span that falls in a row is the span at its two ends, and the cells it touches run from the leftmost to the rightmost.
+ * @param {Polygon[]} polygons  In cells.
+ * @param {boolean} evenOdd  The even-odd rule; otherwise the nonzero winding rule.
+ * @param {{x0: number, y0: number, x1: number, y1: number}} bounds  Nothing is painted outside.
+ * @returns {Mask | null} 255 for each cell touched; null when nothing can be painted.
+ */
+export function fillTouching(polygons, evenOdd, bounds) {
+  const box = boxOf(polygons);
+  if (!(box.x1 >= box.x0)) return null;
+  const left = Math.max(bounds.x0, Math.floor(box.x0));
+  const top = Math.max(bounds.y0, Math.floor(box.y0));
+  const right = Math.min(bounds.x1, Math.ceil(box.x1));
+  const bottom = Math.min(bounds.y1, Math.ceil(box.y1));
+  if (right <= left || bottom <= top) return null;
+  const width = right - left;
+  const height = bottom - top;
+  const data = new Uint8Array(width * height);
+  const edges = buildEdges(polygons);
+  // Every corner is the end of an edge: these are the heights where the spans stop being straight.
+  const corners = Array.from(new Set([...edges.topY.subarray(0, edges.count), ...edges.bottomY.subarray(0, edges.count)])).sort((a, b) => a - b);
+  const active = new Int32Array(edges.count);
+  const ids = new Int32Array(edges.count);
+  const crossings = new Float64Array(edges.count);
+  let activeCount = 0;
+  let nextEdge = 0;
+  let nextCorner = 0;
+  const xAt = (edge, y) => edges.topX[edge] + (y - edges.topY[edge]) * edges.slope[edge];
+  for (let cellY = 0; cellY < height; cellY += 1) {
+    const rowStart = top + cellY + TOUCH_DEPTH;
+    const rowEnd = top + cellY + 1 - TOUCH_DEPTH;
+    while (nextCorner < corners.length && corners[nextCorner] <= rowStart) nextCorner += 1;
+    let from = rowStart;
+    for (let corner = nextCorner; from < rowEnd; corner += 1) {
+      const to = corner < corners.length && corners[corner] < rowEnd ? corners[corner] : rowEnd;
+      // A stretch this thin holds no area: two corners at the same height can differ by rounding, and the edges between them are not both there.
+      if (to - from > TOUCH_STRETCH) {
+        const middle = (from + to) / 2;
+        while (nextEdge < edges.count && edges.topY[edges.order[nextEdge]] < middle) {
+          active[activeCount] = edges.order[nextEdge];
+          activeCount += 1;
+          nextEdge += 1;
+        }
+        let kept = 0;
+        for (let i = 0; i < activeCount; i += 1) {
+          if (edges.bottomY[active[i]] > middle) {
+            active[kept] = active[i];
+            kept += 1;
+          }
+        }
+        activeCount = kept;
+        // The edges across the middle of this stretch, left to right.
+        for (let i = 0; i < activeCount; i += 1) {
+          const edge = active[i];
+          const x = xAt(edge, middle);
+          let slot = i - 1;
+          while (slot >= 0 && crossings[slot] > x) {
+            crossings[slot + 1] = crossings[slot];
+            ids[slot + 1] = ids[slot];
+            slot -= 1;
+          }
+          crossings[slot + 1] = x;
+          ids[slot + 1] = edge;
+        }
+        let winding = 0;
+        for (let i = 0; i < activeCount - 1; i += 1) {
+          winding += edges.direction[ids[i]];
+          if (!(evenOdd ? i % 2 === 0 : winding !== 0)) continue;
+          const first = Math.min(xAt(ids[i], from), xAt(ids[i], to));
+          const last = Math.max(xAt(ids[i + 1], from), xAt(ids[i + 1], to));
+          const fromCell = Math.max(0, Math.floor(first + TOUCH_DEPTH) - left);
+          const toCell = Math.min(width, Math.ceil(last - TOUCH_DEPTH) - left);
+          for (let x = fromCell; x < toCell; x += 1) data[cellY * width + x] = 255;
+        }
+      }
+      from = to;
+    }
+  }
+  return { x0: left, y0: top, width, height, data };
+}
+
 /**
  * Fills polygons for the glyphs of a Type 3 font: the 'touch' rule on a grid four times finer, then each pixel
  * gets the share of its 16 fine pixels that were painted. This is the ink Ghostscript gives such glyphs.

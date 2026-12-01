@@ -17,6 +17,7 @@ import { resolveColourSpace } from './colour.js';
 import { RasterError } from './error.js';
 import { TrueType } from './font.js';
 import { apply, asRectangle, fillPolygons, fillPolygonsFine, flatten, invert, multiply, snapToPixels, strokePolygons, touchSpan } from './geom.js';
+import { GlyphCells, boxSize, glyphGrid, insideFontBox, snapGlyphOrigin } from './glyph.js';
 import { decodeImage, inlineImageStream } from './image.js';
 import { parseContent } from './lexer.js';
 import { makeFunction } from './pdffn.js';
@@ -255,6 +256,8 @@ export class Renderer {
     this.colourLocked = false;
     /** True while a Type 3 glyph is drawn: its shapes are text, and are smoothed. */
     this.inType3Glyph = false;
+    /** The cells of the Type 3 glyph being drawn as a mask (d1), or null. @type {GlyphCells | null} */
+    this.glyphCells = null;
   }
 
   /**
@@ -470,12 +473,21 @@ export class Renderer {
    * @param {boolean} evenOdd
    */
   fillPath(evenOdd) {
+    const polygons = flatten(this.path, this.state.matrix);
+    if (this.glyphCells) {
+      this.glyphCells.add(polygons, evenOdd, this.clipBox());
+      return;
+    }
     // The shapes of a Type 3 glyph are text and are smoothed. Every other shape is not.
-    this.paintPolygons(flatten(this.path, this.state.matrix), evenOdd, this.state.fill, this.inType3Glyph ? 'fine' : 'touch');
+    this.paintPolygons(polygons, evenOdd, this.state.fill, this.inType3Glyph ? 'fine' : 'touch');
   }
 
   /** Strokes the current path. */
   strokePath() {
+    if (this.glyphCells) {
+      this.glyphCells.add(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.clipBox());
+      return;
+    }
     this.paintPolygons(this.strokeOutline(flatten(this.path, IDENTITY), this.state.matrix), false, this.state.stroke, 'touch', this.state.strokeAlpha);
   }
 
@@ -526,6 +538,16 @@ export class Renderer {
     } else {
       mask = fillPolygons(polygons, evenOdd, this.clipBox(), mode);
     }
+    this.paintMask(mask, paint, alpha);
+  }
+
+  /**
+   * Paints a colour or a pattern through a mask.
+   * @param {Mask | null} mask
+   * @param {Paint} paint
+   * @param {number} alpha
+   */
+  paintMask(mask, paint, alpha) {
     if (!mask) return;
     if (paint.pattern) this.paintPattern(mask, paint, alpha);
     else this.paint(mask, { solid: paint.ink }, alpha);
@@ -1283,6 +1305,7 @@ export class Renderer {
       }
       return {
         kind: 'type3',
+        fontBox: this.numbersOf(dict.lookup(name('FontBBox'))),
         fontMatrix,
         glyphs: dict.lookup(name('CharProcs')),
         resources: dict.lookup(name('Resources')),
@@ -1362,7 +1385,7 @@ export class Renderer {
     const glyph = glyphName ? font.glyphs.lookup(name(glyphName)) : undefined;
     // A code with no glyph draws nothing.
     if (!(glyph instanceof PDFRawStream)) return;
-    const outer = { state: this.state, stack: this.stack, path: this.path, resources: this.resources, streamMatrix: this.streamMatrix, colourLocked: this.colourLocked, inType3Glyph: this.inType3Glyph };
+    const outer = { state: this.state, stack: this.stack, path: this.path, resources: this.resources, streamMatrix: this.streamMatrix, colourLocked: this.colourLocked, inType3Glyph: this.inType3Glyph, glyphCells: this.glyphCells };
     this.state = copyState(this.state);
     this.stack = [];
     this.state.matrix = multiply(font.fontMatrix, glyphMatrix);
@@ -1370,8 +1393,33 @@ export class Renderer {
     this.state.strokeAlpha = this.state.fillAlpha;
     this.inType3Glyph = true;
     this.colourLocked = false;
-    this.run(this.operationsOf(glyph), font.resources ?? this.resources, this.state.matrix);
+    const operations = this.operationsOf(glyph);
+    const cells = this.glyphCellsFor(font, operations);
+    this.glyphCells = cells;
+    const paint = this.state.fill;
+    const alpha = this.state.fillAlpha;
+    this.run(operations, font.resources ?? this.resources, this.state.matrix);
+    if (cells) this.paintMask(cells.toMask(), paint, alpha);
     Object.assign(this, outer);
+  }
+
+  /**
+   * Chooses how a Type 3 glyph is drawn. A glyph that gives no colour of its own (d1) and only fills or strokes shapes is
+   * a mask: it is drawn in cells (see glyph.js), as Ghostscript does. The origin of the glyph is moved, in the state.
+   * @param {object} font  As readFont gives it.
+   * @param {import('./lexer.js').Operation[]} operations  The glyph.
+   * @returns {GlyphCells | null} null for any other glyph.
+   */
+  glyphCellsFor(font, operations) {
+    if (operations[0]?.op !== 'd1' || operations.some(({ op }) => NOT_A_MASK.has(op))) return null;
+    const glyphBox = operations[0].args.slice(2, 6);
+    let grid = glyphGrid(0, 0, true);
+    if (font.fontBox) {
+      const { width, height } = boxSize(font.fontBox, this.state.matrix);
+      grid = glyphGrid(width, height, insideFontBox(glyphBox, font.fontBox));
+    }
+    this.state.matrix = snapGlyphOrigin(this.state.matrix, grid);
+    return new GlyphCells(grid);
   }
 }
 
@@ -1387,6 +1435,9 @@ function softMaskAt(softMask, x, y) {
   if (localX < 0 || localY < 0 || localX >= softMask.width || localY >= softMask.height) return softMask.outside;
   return softMask.data[localY * softMask.width + localX] / 255;
 }
+
+/** What a Type 3 glyph may not do to be drawn as a mask of cells: draw images or shadings, or clip. */
+const NOT_A_MASK = new Set(['Do', 'BI', 'sh', 'W', 'W*', 'gs']);
 
 /** A device pixel that covers many pixels of an image reads at most this many of them each way. */
 const MAX_TAPS = 16;
