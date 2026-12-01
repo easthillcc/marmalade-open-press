@@ -856,6 +856,36 @@ export function snapStrokeBody(corners, adjust = true) {
   return snapped;
 }
 
+/** A thin line does not paint its first pixel when it starts this far or further along the step (read from Ghostscript's pixels). */
+const THIN_LINE_START = 0.8;
+/** A thin line does not paint its last pixel when it ends less far than this along the step. */
+const THIN_LINE_END = 0.3;
+
+/**
+ * A straight line thinner than a pixel, as Ghostscript draws it: one pixel for each step along the longer side of the
+ * line, the one that holds the line at the middle of that step. A line is not made thicker where it is slanted.
+ * The first and the last pixel are painted only when the line goes far enough into them (see the two limits above).
+ * @param {number[]} from  The device point the line starts at, x then y.
+ * @param {number[]} to  The device point it ends at.
+ * @returns {Polygon[]} One small square inside each of those pixels, in device pixels.
+ */
+export function thinLinePolygons([fromX, fromY], [toX, toY]) {
+  const alongX = Math.abs(toX - fromX) >= Math.abs(toY - fromY);
+  const [start, end, otherStart, otherEnd] = alongX ? [fromX, toX, fromY, toY] : [fromY, toY, fromX, toX];
+  const squares = [];
+  const low = Math.min(start, end);
+  const high = Math.max(start, end);
+  const first = Math.floor(low);
+  const last = Math.floor(high);
+  for (let step = first; step <= last; step += 1) {
+    if (last > first && ((step === first && low - first >= THIN_LINE_START) || (step === last && high - last < THIN_LINE_END))) continue;
+    const other = Math.floor(otherStart + ((step + 0.5 - start) * (otherEnd - otherStart)) / (end - start));
+    const [x, y] = alongX ? [step, other] : [other, step];
+    squares.push({ points: [x + 0.25, y + 0.25, x + 0.75, y + 0.25, x + 0.75, y + 0.75, x + 0.25, y + 0.75], closed: true });
+  }
+  return squares;
+}
+
 /**
  * The outline of a stroke, as closed polygons whose union, filled with the nonzero rule, is the stroke: one
  * rectangle per piece of line, and a shape for each cap and join (ISO 32000-1, 8.4.3). The line width and the
@@ -934,7 +964,14 @@ export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, 
         }
       }
       const body = toDevice([fromX + normalX, fromY + normalY, toX + normalX, toY + normalY, toX - normalX, toY - normalY, fromX - normalX, fromY - normalY]);
-      add(snapStrokeBody(body, adjust));
+      const snapped = snapStrokeBody(body, adjust);
+      // A slanted piece thinner than a pixel is a line of one pixel a step, not a thin shape that touches two or three.
+      const across = Math.abs((body[2] - body[0]) * (body[7] - body[1]) - (body[3] - body[1]) * (body[6] - body[0])) / Math.hypot(body[2] - body[0], body[3] - body[1]);
+      if (snapped === body && across < 1) {
+        const [startX, startY] = apply(matrix, q[2 * i], q[2 * i + 1]);
+        const [endX, endY] = apply(matrix, q[2 * next], q[2 * next + 1]);
+        outline.push(...thinLinePolygons([startX, startY], [endX, endY]));
+      } else add(snapped);
       if (!line.closed && cap === 1) {
         if (i === 0) add(circle(q[0], q[1], half, matrix));
         if (i === pieces - 1) add(circle(q[2 * next], q[2 * next + 1], half, matrix));

@@ -89,6 +89,17 @@ test('a page that does not say otherwise has stroke adjustment on, as in Ghostsc
   assert.deepEqual([columns(off)[0], columns(off).at(-1)], [14, 25]);
 });
 
+test('a slanted line thinner than a pixel is one pixel a row, as in Ghostscript, and a wider line is not', async () => {
+  // At 72 dpi a point is a pixel. This line climbs 40 rows while it moves 30 across.
+  const inkedPerRow = (page, row) => [...Array(60).keys()].filter((x) => page.inksAt(x, row)[3] > 0).length;
+  const thin = await drawOne('0 0 0 1 K 0.4 w 10 10 m 40 50 l S');
+  for (let y = 28; y <= 58; y += 5) assert.equal(inkedPerRow(thin, y), 1, `row ${y}`);
+  // The pixel of a row is the one that holds the line at the middle of the row: the row from 39 to 40 up has its middle at 39.5, where x = 10 + 30 * 29.5 / 40 = 32.1.
+  assert.equal(thin.inksAt(32, 72 - 40)[3], 255);
+  const wide = await drawOne('0 0 0 1 K 3 w 10 10 m 40 50 l S');
+  assert.ok(inkedPerRow(wide, 38) >= 3, 'a line of three pixels is not thinned');
+});
+
 test('an axial gradient goes from its first colour to its last along its axis, and paints past its ends only when extended', async () => {
   const shading = (extend) => ({ Shading: { Sh0: { ShadingType: 2, ColorSpace: 'DeviceCMYK', Coords: [36, 0, 108, 0], Function: { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0, 0, 1], N: 1 }, Extend: extend } } });
   const page = await drawOne('/Sh0 sh', shading([false, true]));
