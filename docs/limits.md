@@ -30,7 +30,7 @@ A PDF/X-1a or PDF/X-3 is refused only when a page that has to become an image ho
 It refuses:
 
 - Colour that is still RGB, and Lab colour. The engine converts no colour: if `--check` says RGB is left, these formats fail.
-- A font that is not a TrueType font written with two-byte glyph codes (Type 0, `Identity-H`, CIDFontType2 with its font file embedded) or a Type 3 font. Chromium writes these two. Type 1 fonts and fonts with CFF outlines are refused when the page has to be drawn; on a page of PDF/X-1a or PDF/X-3 that keeps its text they stay as they are. A Type 3 font is drawn only filled, and a TrueType glyph placed by matching points is refused.
+- A font that is not a TrueType font written with two-byte glyph codes (Type 0, `Identity-H`, CIDFontType2 with its font file embedded) or a Type 3 font. Chromium writes these two. Type 1 fonts and fonts with CFF outlines are refused when the page has to be drawn; on a page of PDF/X-1a or PDF/X-3 that keeps its text they stay as they are. A Type 3 font is drawn filled, and its glyphs that give no colour of their own are drawn in cells as Ghostscript does (see below); a TrueType glyph placed by matching points is refused.
 - Overprint, a transfer function, and "alpha is shape".
 - A transparency group that is not isolated and has to mix with what is under it while it is drawn, and a knockout group.
 - Mesh shadings (types 4 to 7), a shading with a bounding box, a shading pattern with a background or its own graphics state, and a sampled function with more than one input.
@@ -43,7 +43,7 @@ A failure the engine did not foresee is reported the same way, with the words `c
 
 What it draws differently from Ghostscript:
 
-- Text is drawn from the exact outline of each letter: a pixel gets the share of it the letter covers. Ghostscript smooths on a grid of 4 by 4 points. The edges of letters do not match pixel for pixel.
+- Text is drawn from the exact outline of each letter: a pixel gets the share of it the letter covers. Ghostscript smooths on a grid of 4 by 4 points. The edges of letters do not match pixel for pixel. The glyphs of a Type 3 font (outlines of stroked text, some bold and system fonts) are an exception: they are drawn as Ghostscript draws them, on a grid of 4 by 4, 2 by 2 or 1 cells per pixel that depends on the size of the font's box on the page, with the origin moved to a quarter, a half or a whole pixel across and a whole pixel down. On a measured set of 240 bars and rectangles the pixels match exactly. The sizes at which the grid changes (60 and 200 pixels, and about 38000 square pixels) were measured on a few hundred glyphs and are approximate near those limits; curved outlines differ by a cell here and there.
 - A photograph drawn at another size than its own is filtered: the mean of the pixels under each dot when it is drawn smaller, a soft step between pixels when it is drawn larger. Ghostscript mostly takes the nearest pixel. Photographs do not match pixel for pixel.
 - The TIFF is compressed with Deflate, not LZW, and its Software tag names this tool alone.
 - A spot colour (Separation or DeviceN) is drawn in the inks of its alternate space. No spot plate is written.

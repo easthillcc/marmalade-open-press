@@ -21,7 +21,7 @@ To get the old behaviour:
 What is different in the files of the default engine:
 
 - PDF/X-1a and PDF/X-3: a page without transparency keeps its content exactly as the PDF/X-4 had it, number for number. Ghostscript rewrote it, and an ink could move by a tenth of a percent. In PDF/X-1a a colour that named the output profile is written as plain DeviceCMYK or DeviceGray with the same numbers. A page with transparency is still one CMYK image of the whole page, text included.
-- The pixels of a drawn page are not those of Ghostscript. Text is drawn from the exact outline of each letter, so the edges of letters differ. A photograph drawn smaller or larger than it is, is filtered, where Ghostscript mostly took the nearest pixel. Shapes are not smoothed, as before. The inks are the same: black stays on the black plate, and the profile is embedded, not applied.
+- The pixels of a drawn page are not those of Ghostscript. Text is drawn from the exact outline of each letter, so the edges of letters differ, except the glyphs of Type 3 fonts, which are drawn in cells as Ghostscript does, so that thin outlines of stroked text keep their ink. A photograph drawn smaller or larger than it is, is filtered, where Ghostscript mostly took the nearest pixel. Shapes are not smoothed, as before. The inks are the same: black stays on the black plate, and the profile is embedded, not applied.
 - TIFF pages are compressed with Deflate, not LZW, and their Software tag names this tool alone.
 - If RGB is left in the PDF/X-4, the native engine refuses the three formats, where Ghostscript converted what was left through the profile.
 - PDF/X-4 is as it was: no ink, box or PDF/X key has moved.
