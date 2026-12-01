@@ -13,7 +13,7 @@ import { ERROR_CODES, OpenPressError } from './errors.js';
 const execute = promisify(execFile);
 
 /** What is said when Ghostscript is not installed. One line, with the way out. @type {string} */
-export const GHOSTSCRIPT_MISSING = 'Ghostscript (gs) is needed for the formats x1a, x3 and tiff, and it was not found. Install it with "brew install ghostscript" on macOS or "apt install ghostscript" on Debian and Ubuntu.';
+export const GHOSTSCRIPT_MISSING = 'Ghostscript (gs) was not found, and the engine "ghostscript" needs it. Install it with "brew install ghostscript" on macOS or "apt install ghostscript" on Debian and Ubuntu, or leave the engine out: the native engine writes every format without it.';
 
 // Ghostscript runs with -q and writes its results to files, so only a failure message comes back on the pipes. 16 MB is far more than that needs.
 const MAX_BUFFER = 16 * 1024 * 1024;

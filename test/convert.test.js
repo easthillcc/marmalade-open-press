@@ -90,6 +90,11 @@ test('no RGB is left: operators, colour spaces, image, shading and group are all
   assert.deepEqual(report.left, []);
 });
 
+test('a PDF that convert already wrote is refused, so that a second pass cannot replace its profile and its trim', async () => {
+  const { pdf } = await convert(await rgbPdf(), { bleed: 3 });
+  await assert.rejects(convert(pdf), { code: 'INVALID_PDF', message: /already names a PDF\/X output profile/ });
+});
+
 test('greys print in black only, white in nothing, colours through the profile', async () => {
   const { pdf } = await convert(await rgbPdf());
   const source = pageSource(await load(pdf));

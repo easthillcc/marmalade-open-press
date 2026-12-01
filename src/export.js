@@ -15,7 +15,7 @@ import { comparePages } from './pixels.js';
 import { writeTiff } from './raster/tiff.js';
 import { engineOf, rasterisePageForTiff } from './rasterisenative.js';
 import { toTiffPages, withSoftware } from './tiff.js';
-import { transparencyIn } from './transparency.js';
+import { dropPlainGroups, transparencyIn } from './transparency.js';
 import { PRODUCER } from './version.js';
 
 /** @typedef {'x4' | 'x1a' | 'x3' | 'tiff'} Format */
@@ -40,6 +40,17 @@ export const MAX_DPI = 2400;
  * @property {import('./transparency.js').PageTransparency[]} transparency  Where the PDF/X-4 uses transparency.
  * @property {import('./pixels.js').PagePixels[]} pixels  What flattening did, for x1a and x3. Empty otherwise.
  */
+
+/**
+ * The PDF/X-4 as Ghostscript should read it. Ghostscript flattens every page that names a transparency group, also
+ * a group that changes nothing, so those groups are taken off first and both engines flatten the same pages.
+ * @param {Uint8Array} pdfX4
+ * @returns {Promise<Uint8Array>}  The same bytes when there was nothing to take off.
+ */
+async function withoutPlainGroups(pdfX4) {
+  const doc = await PDFDocument.load(pdfX4, { updateMetadata: false });
+  return dropPlainGroups(doc) ? doc.save({ useObjectStreams: false }) : pdfX4;
+}
 
 /**
  * Writes the PDF/X-4 that convert returned in another format.
@@ -106,7 +117,7 @@ export async function exportAs(pdfX4, format = 'x4', options = {}) {
 
   const flatBytes = engine === 'native'
     ? await flattenNative(pdfX4, format, { dpi })
-    : await flatten(pdfX4, format, { profile: facts.profile.bytes, dpi });
+    : await flatten(await withoutPlainGroups(pdfX4), format, { profile: facts.profile.bytes, dpi });
   const flat = await PDFDocument.load(flatBytes, { updateMetadata: false });
   // Compare before dressing: the comparison reads the file as the engine wrote it.
   report.pixels = comparePages(source, flat, { dpi, transparency: report.transparency });

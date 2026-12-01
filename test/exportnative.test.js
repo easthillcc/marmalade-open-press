@@ -18,7 +18,7 @@ import { readStream } from '../src/pdf.js';
 import { writeTiff } from '../src/raster/tiff.js';
 import { ENGINES, engineOf, rasterisePageForTiff, rasterisePageNative } from '../src/rasterisenative.js';
 import { PRODUCER } from '../src/version.js';
-import { withoutGhostscript } from './helpers/ghostscript.js';
+import { hasGhostscript, withoutGhostscript } from './helpers/ghostscript.js';
 import { OPAQUE, VEILED, childProcessesDuring, cmykPixels, newerThanPdf13, profile, tiffTags, twoPages, x4Of } from './helpers/native.js';
 
 const n = (text) => PDFName.of(text);
@@ -176,6 +176,28 @@ test('what PDF 1.3 does not know is taken out of a page that keeps its text, and
   assert.ok(x3.getPages()[0].node.Resources().lookup(n('ColorSpace'), PDFDict).lookup(n('CS0')) instanceof Object);
   assert.notEqual(x3.getPages()[0].node.Resources().lookup(n('ColorSpace'), PDFDict).lookup(n('CS0')), n('DeviceCMYK'));
 });
+
+/** Two pages: a blend mode on the first, and on the second only the plain group Chromium then wraps a page in. */
+const BLEND_THEN_PLAIN_GROUP = (doc) => {
+  const form = doc.context.register(doc.context.flateStream('0 0 0 1 k 0 0 20 20 re f', {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 20, 20], Group: { Type: 'Group', S: 'Transparency', I: true },
+  }));
+  return [
+    { content: '/G0 gs 0 0.5 1 0 k 0 0 72 72 re f BT /F1 10 Tf 80 30 Td (a) Tj ET', resources: { ExtGState: { G0: { BM: 'Multiply' } } } },
+    { content: '/Fm0 Do 0 0 0 1 k BT /F1 10 Tf 80 30 Td (a) Tj ET', resources: { XObject: { Fm0: form } } },
+  ];
+};
+
+for (const engine of ENGINES) {
+  test(`a page with only a plain transparency group keeps its text beside a page that is flattened (${engine})`, { skip: engine === 'ghostscript' && !hasGhostscript }, async () => {
+    const { files, report } = await exportAs(await x4Of(BLEND_THEN_PLAIN_GROUP), 'x1a', { dpi: 72, engine });
+    assert.deepEqual(report.transparency, [{ page: 1, kinds: ['blend mode'] }, { page: 2, kinds: [] }]);
+    assert.deepEqual(report.pixels.map((page) => [page.flattened, page.textLost]), [[true, true], [false, false]]);
+    assert.deepEqual(await newerThanPdf13(files[0]), []);
+    const [, second] = (await load(files[0])).getPages();
+    assert.ok(second.node.Resources().has(n('Font')), 'the second page still has its font');
+  });
+}
 
 test('tiff is one CMYK TIFF per page: the profile inside, the resolution, this tool alone as the software, black on its own plate', async (t) => {
   withoutGhostscript(t);

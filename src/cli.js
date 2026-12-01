@@ -6,6 +6,7 @@
 import { existsSync } from 'node:fs';
 import { realpath, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readFormat, writeExport } from './cliformat.js';
 import { convert } from './convert.js';
@@ -14,7 +15,7 @@ import { exportAs } from './export.js';
 import { exportWarning, formatExportReport } from './exportreport.js';
 import { jsonError, jsonReport } from './jsonreport.js';
 import { writeConfined } from './mcproot.js';
-import { render } from './render.js';
+import { inputUrl, render } from './render.js';
 import { loadColourTable } from './table.js';
 import { numberedNames } from './tiff.js';
 import { BANNER } from './version.js';
@@ -144,6 +145,42 @@ async function readOptions({ profile, underlay, colours, bleed }) {
 }
 
 /**
+ * Refuses an output that is the input file itself, before anything is drawn: the PDF would replace the page.
+ * A link to the page counts as the page. A URL or markup as input is no file, so nothing is checked.
+ * @param {string} input  The input as the person gave it.
+ * @param {string} output  The output path as the person gave it.
+ * @returns {Promise<void>}
+ * @throws {OpenPressError} INVALID_OPTION, when both name one file.
+ */
+async function refuseInputAsOutput(input, output) {
+  const url = inputUrl(input);
+  if (url === null || !url.startsWith('file:')) return;
+  let page;
+  try {
+    page = fileURLToPath(url);
+  } catch {
+    return; // not an address of a file on this machine; render says what is wrong with it
+  }
+  const real = (path) => realpath(path).catch(() => resolve(path));
+  if ((await real(page)) === (await real(output))) {
+    throw new OpenPressError(ERROR_CODES.INVALID_OPTION, 'The output is the page itself, and writing it would replace the page. Give the output another name, such as page.pdf.');
+  }
+}
+
+/**
+ * @param {string} address  The address of a file, as Chromium gives it.
+ * @returns {string}  The path of a file on this machine, which reads better than its file:// address; any other address as it is.
+ */
+function readable(address) {
+  if (!address.startsWith('file:')) return address;
+  try {
+    return fileURLToPath(address);
+  } catch {
+    return address;
+  }
+}
+
+/**
  * How many items are still RGB. One rule, shared by the exit code and the report.
  * @param {import('./convert.js').Report} report
  * @returns {number}
@@ -164,9 +201,10 @@ function formatLeftItem(item) {
 /**
  * The conversion report as plain lines, for --check. Warnings come before what was left, and RGB left is last.
  * @param {import('./convert.js').Report} report
+ * @param {string[]} [missing]  The files the page asked for and did not get.
  * @returns {string}
  */
-export function formatReport(report) {
+export function formatReport(report, missing = []) {
   const lines = [
     `Profile: ${report.profile}`,
     `Trim: ${millimetres(report.trim.width)} x ${millimetres(report.trim.height)} mm, bleed ${millimetres(report.bleed)} mm`,
@@ -178,7 +216,7 @@ export function formatReport(report) {
     const { ppi, image, page } = report.lowestPpi;
     lines.push(`Lowest image resolution: ${Math.round(ppi)} ppi at placed size (image ${image}, page ${page})`);
   }
-  lines.push(`Maximum total ink: ${Math.round(report.maxInk)}%`, ...warnings(report));
+  lines.push(`Maximum total ink: ${Math.round(report.maxInk)}%`, ...warnings(report, missing));
   if (report.left.length > 0) lines.push('Left as it was:', ...report.left.map(formatLeftItem));
   const rgbCount = countRgbLeft(report);
   lines.push(`RGB left: ${rgbCount === 0 ? 'none' : rgbCount}`);
@@ -188,10 +226,11 @@ export function formatReport(report) {
 /**
  * Things worth a look that need not stop the press. They never change the exit code.
  * @param {import('./convert.js').Report} report
+ * @param {string[]} missing
  * @returns {string[]}
  */
-function warnings(report) {
-  return reportWarnings(report).map((warning) => `Warning: ${warning.message}`);
+function warnings(report, missing) {
+  return reportWarnings(report, missing).map((warning) => `Warning: ${warning.message}`);
 }
 
 /**
@@ -285,7 +324,11 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
   try {
     const options = await readOptions(values);
     const { format, dpi, engine } = await readFormat(values, output);
-    const { pdf, report } = await convert(await steps.render(input, { bleed: options.bleed }), options);
+    await refuseInputAsOutput(input, output);
+    /** @type {string[]} */
+    const missing = [];
+    const rendered = await steps.render(input, { bleed: options.bleed, onMissing: (address) => missing.push(readable(address)) });
+    const { pdf, report } = await convert(rendered, options);
     // A PDF/X-4 is written as convert made it. Any other format goes through exportAs first.
     const exported = format === 'x4' ? null : await exportAs(pdf, format, { dpi, engine });
     if (exported === null) await write(output, pdf);
@@ -300,10 +343,14 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
 
     const rgbLeft = countRgbLeft(report) > 0;
     if (values.check) {
-      say(formatReport(report));
+      say(formatReport(report, missing));
       if (exported !== null) say(formatExportReport(exported.report));
     } else {
       if (rgbLeft) io.err('Some colour was left in RGB. Run again with --check to see what.');
+      // Said without --check too: the PDF looks finished, and the hole is easy to miss.
+      for (const warning of reportWarnings(report, missing)) {
+        if (warning.code === 'missing-files' || warning.code === 'blank') io.err(`Warning: ${warning.message}`);
+      }
       const warning = exported === null ? null : exportWarning(exported.report);
       if (warning !== null) io.err(warning);
     }
@@ -312,7 +359,7 @@ export async function run(argv, io = { out: console.log, err: console.error }, s
     if (json) {
       const names = format === 'tiff' ? numberedNames(output, exported.files.length) : [output];
       const files = await Promise.all(names.map((name) => (limits.confineTo === undefined ? resolve(name) : realpath(name))));
-      io.out(JSON.stringify(jsonReport({ report, exported: exported?.report ?? null, format, files, exitCode }), null, 2));
+      io.out(JSON.stringify(jsonReport({ report, exported: exported?.report ?? null, format, files, exitCode, missing }), null, 2));
     }
     return exitCode;
   } catch (error) {

@@ -17,6 +17,7 @@ const TOOL = 'Marmalade Open Press';
  * @property {import('./export.js').Format} format
  * @property {string[]} files   The files written, as absolute paths.
  * @property {0 | 1} exitCode   What the run exits with: 1 when RGB is left and --check was given, otherwise 0.
+ * @property {string[]} [missing]  The files the page asked for and did not get. None when left out.
  */
 
 /**
@@ -43,9 +44,9 @@ function rounded(value, places) {
  * @param {Run} run
  * @returns {object}
  */
-export function jsonReport({ report, exported, format, files, exitCode }) {
+export function jsonReport({ report, exported, format, files, exitCode, missing = [] }) {
   const rgbLeft = report.left.filter((item) => item.rgb).map((item) => item.what);
-  const warnings = [...reportWarnings(report), ...(exported === null ? [] : exportWarnings(exported))];
+  const warnings = [...reportWarnings(report, missing), ...(exported === null ? [] : exportWarnings(exported))];
   return {
     tool: TOOL,
     version: VERSION,
@@ -64,6 +65,7 @@ export function jsonReport({ report, exported, format, files, exitCode }) {
     maxInk: rounded(report.maxInk, 2),
     lowestPpi: report.lowestPpi === null ? null : { ...report.lowestPpi, ppi: rounded(report.lowestPpi.ppi, 1) },
     type3Fonts: report.type3Fonts,
+    missing,
     left: report.left,
     rgbLeft,
     warnings: warnings.map(asSentence),

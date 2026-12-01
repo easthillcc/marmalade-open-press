@@ -29,7 +29,7 @@ Black text on a tinted page sits on a colour that is not black. If the tint is k
 open-press poster.html poster.pdf --profile printer.icc --underlay 3,2,2
 ```
 
-The underlay goes under every grey and black. White never gets any, so the paper stays clean. Values such as `3,2,2` or `8,0,2` are examples only. Ask your printer what they want. A black listed in a colour table gets none; see [The colour table](#the-colour-table).
+The underlay goes under every grey and black. White never gets any, so the paper stays clean. A grey so light that the underlay alone is already as dark gets the underlay and no black: with `3,2,2`, `#f5f5f5` prints as 3/2/2/0. If your lightest greys must stay on the black plate alone, list them in a colour table. Values such as `3,2,2` or `8,0,2` are examples only. Ask your printer what they want. A black listed in a colour table gets none; see [The colour table](#the-colour-table).
 
 ## The colour table
 

@@ -31,6 +31,8 @@ npm install marmalade-open-press
 npx playwright install chromium
 ```
 
+The second line downloads Playwright's Chromium, once per machine: about 600 MB on disk.
+
 Then `npx open-press` runs the command line, and `import { render, convert } from 'marmalade-open-press'` the library. Chromium is needed only to draw a page: `convert` works on a PDF you already have without it.
 
 Or from a clone:
@@ -63,6 +65,8 @@ const { pdf, report } = await convert(await render('page.html', { bleed: 3 }), {
 ```
 
 Without `--profile` a stand-in profile is used, and the tool says so. The printer's own profile is the one that counts.
+
+`--bleed 3` adds 3 mm on every side of a page that names no size, and the printer cuts those 3 mm off. So keep text away from the page edge: a page with the browser's default margin of 8 px has its first line in the part that is cut. See [Page size and bleed](docs/cli.md#page-size-and-bleed).
 
 ## Use it with an AI assistant
 
