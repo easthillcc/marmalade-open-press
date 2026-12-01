@@ -181,6 +181,9 @@ function compositePixel(surface, pixel, source, alpha, blendMode) {
  * @param {Matrix} matrix
  * @returns {GraphicsState} The state a page starts with: black, a line of width 1, nothing transparent, nothing clipped.
  */
+/** Each number as a 32-bit float, the precision Ghostscript keeps its matrices in. */
+const single = (matrix) => matrix.map(Math.fround);
+
 function initialState(matrix) {
   return {
     matrix,
@@ -251,7 +254,7 @@ export class Renderer {
     const media = page.getMediaBox();
     const crop = page.getCropBox();
     if (crop.x !== media.x || crop.y !== media.y || crop.width !== media.width || crop.height !== media.height) this.fail('a CropBox that differs from the MediaBox');
-    const scale = (dpi / 72) * numberOf(page.node.lookup(name('UserUnit')), 1);
+    const scale = Math.fround(dpi / 72) * numberOf(page.node.lookup(name('UserUnit')), 1);
     let width = Math.round(media.width * scale);
     let height = Math.round(media.height * scale);
     // PDF counts y upwards and pixels count rows downwards. The page is turned over about its height in whole pixels, as Ghostscript does.
@@ -695,7 +698,7 @@ export class Renderer {
         // The graphics state
         case 'q': this.stack.push(copyState(this.state)); break;
         case 'Q': if (this.stack.length > stackDepth) this.state = this.stack.pop(); break;
-        case 'cm': this.state.matrix = multiply(args, this.state.matrix); break;
+        case 'cm': this.state.matrix = single(multiply(args.map(Math.fround), this.state.matrix)); break;
         case 'w': state().lineWidth = args[0]; break;
         case 'J': state().cap = args[0]; break;
         case 'j': state().join = args[0]; break;
@@ -1283,12 +1286,24 @@ export class Renderer {
     if (x1 <= x0 || y1 <= y0) return;
     const sample = makeSampler(image, matrix, inverse, state.fill.ink);
     const outward = this.edgesOutward;
+    const edges = outward ? null : alignedEdges(matrix, corners);
     const shade = (x, y, out) => {
-      const u = inverse[0] * (x + 0.5) + inverse[2] * (y + 0.5) + inverse[4];
-      const v = inverse[1] * (x + 0.5) + inverse[3] * (y + 0.5) + inverse[5];
-      if (!outward && (u < 0 || u >= 1 || v < 0 || v >= 1)) {
-        out[4] = 0;
-        return;
+      if (edges) {
+        const centreX = x + 0.5;
+        const centreY = y + 0.5;
+        const insideX = edges.swapped ? centreX >= edges.x0 && centreX < edges.x1 : centreX > edges.x0 && centreX <= edges.x1;
+        const insideY = edges.swapped ? centreY > edges.y0 && centreY <= edges.y1 : centreY >= edges.y0 && centreY < edges.y1;
+        if (!insideX || !insideY) {
+          out[4] = 0;
+          return;
+        }
+      } else if (!outward) {
+        const u = inverse[0] * (x + 0.5) + inverse[2] * (y + 0.5) + inverse[4];
+        const v = inverse[1] * (x + 0.5) + inverse[3] * (y + 0.5) + inverse[5];
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+          out[4] = 0;
+          return;
+        }
       }
       sample(x, y, out);
     };
@@ -1547,6 +1562,24 @@ function softMaskAt(softMask, x, y) {
 
 /** What a Type 3 glyph may not do to be drawn as a mask of cells: draw images or shadings, or clip. */
 const NOT_A_MASK = new Set(['Do', 'BI', 'sh', 'W', 'W*', 'gs']);
+
+/**
+ * The edges of an image that is not turned, or is turned by a quarter turn, as Ghostscript decides them. Each edge is
+ * cut down to 1/256 of a pixel. A pixel is painted when its centre is in (left, right] across and [top, bottom) down;
+ * for a quarter turn, in [left, right) across and (top, bottom] down.
+ * @param {Matrix} matrix
+ * @param {number[][]} corners  The four corners of the image in device pixels.
+ * @returns {{x0: number, x1: number, y0: number, y1: number, swapped: boolean} | null} null for an image turned by another angle.
+ */
+function alignedEdges(matrix, corners) {
+  const [a, b, c, d] = matrix;
+  const swapped = a === 0 && d === 0;
+  if (!swapped && (b !== 0 || c !== 0)) return null;
+  const cut = (value) => Math.floor(value * 256) / 256;
+  const across = corners.map((corner) => corner[0]);
+  const down = corners.map((corner) => corner[1]);
+  return { x0: cut(Math.min(...across)), x1: cut(Math.max(...across)), y0: cut(Math.min(...down)), y1: cut(Math.max(...down)), swapped };
+}
 
 /** A device pixel that covers many pixels of an image reads at most this many of them each way. */
 const MAX_TAPS = 16;

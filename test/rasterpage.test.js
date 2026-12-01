@@ -319,3 +319,38 @@ test('after something was painted under a soft mask and then text that is not op
   assert.deepEqual(box(halfText), [40, 60, 31, 51]);
   assert.deepEqual(box(noMask), [40, 59, 32, 51]);
 });
+
+test('an image has its edges cut to 1/256 of a pixel, and a centre on an edge is in (left, right] across and [top, bottom) down; a quarter turn swaps both', async () => {
+  const black = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+  // Each image is 20 by 20 points with its left and top edges at the offsets: the pixel rows are counted down from the top, 72 - 10 - offset - 20.
+  const placed = ['20 0 0 20 10.5 10', '20 0 0 20 10 10.5', '20 0 0 20 10.49902 10', '20 0 0 20 10.50098 10', '0 20 -20 0 30.5 10', '0 20 -20 0 30 10.5', '0 20 -20 0 30.49902 10', '0 20 -20 0 30.50098 10'];
+  const pages = (doc) => placed.map((matrix) => ({ content: `q ${matrix} cm /Im0 Do Q`, resources: { XObject: { Im0: image(doc, 2, 2, 'DeviceCMYK', black) } } }));
+  const extent = (page, along) => {
+    const found = [];
+    for (let i = 0; i < 144; i += 1) if ((along === 'x' ? page.inksAt(i, 52) : page.inksAt(20, i))[3] > 0 && (along === 'x' || i < 72)) found.push(i);
+    return [found[0], found.at(-1)];
+  };
+  const drawn = await draw(pages);
+  // Upright: a centre on the left edge is out, one on the right edge is in; a centre on the top edge is in, one on the bottom edge is out.
+  assert.deepEqual(extent(drawn[0], 'x'), [11, 30]);
+  assert.deepEqual(extent(drawn[1], 'y'), [41, 60]);
+  // Cut to 1/256 down, so 10.49902 is 10.49609: the pixel at 10.5 is inside; 10.50098 is 10.5, and the pixel is on the edge.
+  assert.deepEqual(extent(drawn[2], 'x'), [10, 29]);
+  assert.deepEqual(extent(drawn[3], 'x'), [11, 30]);
+  // A quarter turn: [left, right) across and (top, bottom] down.
+  assert.deepEqual(extent(drawn[4], 'x'), [10, 29]);
+  assert.deepEqual(extent(drawn[5], 'y'), [42, 61]);
+  assert.deepEqual(extent(drawn[6], 'x'), [10, 29]);
+  assert.deepEqual(extent(drawn[7], 'x'), [10, 29]);
+});
+
+test('matrices are kept as 32-bit floats, so the edge of an image that is exactly on a half pixel falls where Ghostscript puts it', async () => {
+  // Chromium's scale of .23999999 at 300 dpi is a hair below one pixel: the right edge at 31.5 is 31.49999, and the pixel 31 is out.
+  const black = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+  const pages = (doc) => [{ content: '.23999999 0 0 -.23999999 0 50 cm q 1 0 0 1 10 10 cm 20.875 0 0 -20.5 .625 30.5 cm /Im0 Do Q', size: [100, 50], resources: { XObject: { Im0: image(doc, 2, 2, 'DeviceCMYK', black) } } }];
+  const { files } = await exportAs(await x4Of(pages), 'tiff', { dpi: 300 });
+  const page = await cmykPixels(files[0]);
+  const found = [];
+  for (let x = 0; x < page.width; x += 1) if (page.inksAt(x, 30)[3] > 0) found.push(x);
+  assert.deepEqual([found[0], found.at(-1)], [11, 30]);
+});
