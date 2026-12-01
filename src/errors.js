@@ -19,7 +19,7 @@ export const ERROR_CODES = Object.freeze({
   PLAYWRIGHT_MISSING: 'PLAYWRIGHT_MISSING',
   /** Playwright is there, but its Chromium browser is not installed. */
   CHROMIUM_MISSING: 'CHROMIUM_MISSING',
-  /** Ghostscript is not installed, and the format asked for needs it. */
+  /** The Ghostscript engine was asked for, and Ghostscript is not installed. */
   GHOSTSCRIPT_MISSING: 'GHOSTSCRIPT_MISSING',
   /** Ghostscript is there but did not do its work: a broken install, or a run that failed. */
   GHOSTSCRIPT_FAILED: 'GHOSTSCRIPT_FAILED',
@@ -31,6 +31,8 @@ export const ERROR_CODES = Object.freeze({
   INVALID_PDF: 'INVALID_PDF',
   /** A path asked for by the MCP server is outside the folder it is confined to (OPEN_PRESS_ROOT). */
   OUTSIDE_ROOT: 'OUTSIDE_ROOT',
+  /** The native engine does not draw something in the PDF. The message names it and its page; the way out is the engine 'ghostscript'. */
+  RASTER_UNSUPPORTED: 'RASTER_UNSUPPORTED',
   /** The command line cannot write the output, because its folder does not exist. */
   OUTPUT_NOT_WRITTEN: 'OUTPUT_NOT_WRITTEN',
 });

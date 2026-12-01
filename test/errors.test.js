@@ -12,9 +12,9 @@ import { jsonError } from '../src/jsonreport.js';
 
 const SRC = new URL('../src/', import.meta.url);
 
-/** @returns {Promise<Map<string, string>>}  The text of every file in src, by name. */
+/** @returns {Promise<Map<string, string>>}  The text of every file in src and in the folders inside it, by its path from src. */
 async function sources() {
-  const names = (await readdir(SRC)).filter((name) => name.endsWith('.js'));
+  const names = (await readdir(SRC, { recursive: true })).filter((name) => name.endsWith('.js'));
   return new Map(await Promise.all(names.map(async (name) => [name, await readFile(new URL(name, SRC), 'utf8')])));
 }
 
@@ -49,6 +49,7 @@ test('only the places that guard an invariant still throw a bare Error', async (
   const bare = new Map([
     ['calculator.js', 15],
     ['flatten.js', 1],
+    ['flattennative.js', 1],
     ['pdfx.js', 1],
     ['pdfx13.js', 1],
     ['profile.js', 1],

@@ -1,0 +1,614 @@
+// Marmalade Open Press, made by Marmalade (https://marmalade.family).
+// Copyright (c) 2026 East Hill. MIT licence.
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 East Hill
+
+// Geometry for the rasteriser: matrices, curves made into straight pieces, the scanline fill and the outline of a
+// stroke. Written from the PDF specification (ISO 32000-1, 8.3 to 8.5).
+
+/**
+ * The six numbers [a b c d e f] of a PDF matrix.
+ * @typedef {number[]} Matrix
+ */
+
+/**
+ * One piece of a path, in the words of the content stream: ['m', x, y], ['l', x, y],
+ * ['c', x1, y1, x2, y2, x3, y3] or ['h'].
+ * @typedef {(string | number)[]} PathSegment
+ */
+
+/**
+ * A run of straight lines. points holds x0, y0, x1, y1 and so on.
+ * @typedef {{points: number[], closed: boolean}} Polygon
+ */
+
+/**
+ * A rectangle of pixels with one byte of coverage each, 0 to 255. data is null when every pixel is fully covered.
+ * @typedef {{x0: number, y0: number, width: number, height: number, data: Uint8Array | null}} Mask
+ */
+
+/** How many sample lines cross one row of pixels, and how many sample points a line has inside one pixel. */
+const SAMPLES = 16;
+
+/** A coordinate this close to a whole pixel is that pixel: a conversion from points leaves 499.99999 for 500. */
+const SNAP = 1e-4;
+
+/**
+ * @param {Matrix} first
+ * @param {Matrix} second
+ * @returns {Matrix} The matrix that applies first, then second.
+ */
+export function multiply(first, second) {
+  return [
+    first[0] * second[0] + first[1] * second[2],
+    first[0] * second[1] + first[1] * second[3],
+    first[2] * second[0] + first[3] * second[2],
+    first[2] * second[1] + first[3] * second[3],
+    first[4] * second[0] + first[5] * second[2] + second[4],
+    first[4] * second[1] + first[5] * second[3] + second[5],
+  ];
+}
+
+/**
+ * @param {Matrix} matrix
+ * @returns {Matrix | null} The inverse, or null for a matrix that flattens everything onto a line.
+ */
+export function invert(matrix) {
+  const determinant = matrix[0] * matrix[3] - matrix[1] * matrix[2];
+  if (Math.abs(determinant) < 1e-14) return null;
+  return [
+    matrix[3] / determinant,
+    -matrix[1] / determinant,
+    -matrix[2] / determinant,
+    matrix[0] / determinant,
+    (matrix[2] * matrix[5] - matrix[3] * matrix[4]) / determinant,
+    (matrix[1] * matrix[4] - matrix[0] * matrix[5]) / determinant,
+  ];
+}
+
+/**
+ * @param {Matrix} matrix
+ * @param {number} x
+ * @param {number} y
+ * @returns {[number, number]} The point, moved by the matrix.
+ */
+export const apply = (matrix, x, y) => [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
+
+/**
+ * Takes a path through a matrix and makes its curves into straight pieces. A curve gets more pieces the longer
+ * it is on the device, from 2 to 64.
+ * @param {PathSegment[]} path
+ * @param {Matrix} matrix
+ * @returns {Polygon[]}
+ */
+export function flatten(path, matrix) {
+  const polygons = [];
+  let current = null;
+  let currentX = 0;
+  let currentY = 0;
+  let startX = 0;
+  let startY = 0;
+  for (const segment of path) {
+    if (segment[0] === 'm') {
+      if (current && current.points.length >= 2) polygons.push(current);
+      [currentX, currentY] = apply(matrix, segment[1], segment[2]);
+      startX = currentX;
+      startY = currentY;
+      current = { points: [currentX, currentY], closed: false };
+    } else if (segment[0] === 'l') {
+      [currentX, currentY] = apply(matrix, segment[1], segment[2]);
+      current.points.push(currentX, currentY);
+    } else if (segment[0] === 'c') {
+      const [x1, y1] = apply(matrix, segment[1], segment[2]);
+      const [x2, y2] = apply(matrix, segment[3], segment[4]);
+      const [x3, y3] = apply(matrix, segment[5], segment[6]);
+      const length = Math.hypot(x1 - currentX, y1 - currentY) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2);
+      const pieces = Math.max(2, Math.min(64, Math.ceil(Math.sqrt(length) * 1.2)));
+      for (let i = 1; i <= pieces; i += 1) {
+        const t = i / pieces;
+        const u = 1 - t;
+        current.points.push(
+          u * u * u * currentX + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+          u * u * u * currentY + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+        );
+      }
+      currentX = x3;
+      currentY = y3;
+    } else if (segment[0] === 'h') {
+      if (current) {
+        current.closed = true;
+        currentX = startX;
+        currentY = startY;
+      }
+    }
+  }
+  if (current && current.points.length >= 2) polygons.push(current);
+  return polygons;
+}
+
+/**
+ * @param {Polygon[]} polygons
+ * @returns {{x0: number, y0: number, x1: number, y1: number}} The box around every point. x1 is below x0 when there is no point.
+ */
+function boxOf(polygons) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const polygon of polygons) {
+    for (let i = 0; i < polygon.points.length; i += 2) {
+      const x = polygon.points[i];
+      const y = polygon.points[i + 1];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/**
+ * The edges of the polygons as typed arrays, each going down the page, with the order in which a scanline meets them.
+ * Every polygon is closed for a fill, whether its path was closed or not. A level edge crosses no scanline and is left out.
+ * @param {Polygon[]} polygons
+ * @returns {{count: number, topX: Float64Array, topY: Float64Array, bottomY: Float64Array, direction: Int8Array, slope: Float64Array, order: Int32Array}}
+ *   direction is +1 for an edge drawn downwards and -1 for one drawn upwards; slope is the change of x per row.
+ */
+function buildEdges(polygons) {
+  let capacity = 0;
+  for (const polygon of polygons) capacity += polygon.points.length / 2;
+  const topX = new Float64Array(capacity);
+  const topY = new Float64Array(capacity);
+  const bottomX = new Float64Array(capacity);
+  const bottomY = new Float64Array(capacity);
+  const direction = new Int8Array(capacity);
+  const slope = new Float64Array(capacity);
+  let count = 0;
+  for (const polygon of polygons) {
+    const { points } = polygon;
+    const corners = points.length / 2;
+    if (corners < 2) continue;
+    for (let i = 0; i < corners; i += 1) {
+      const next = (i + 1) % corners;
+      // Two points make one edge, not one there and one back.
+      if (next === 0 && corners < 3) continue;
+      const fromX = points[2 * i];
+      const fromY = points[2 * i + 1];
+      const toX = points[2 * next];
+      const toY = points[2 * next + 1];
+      if (fromY === toY) continue;
+      if (fromY < toY) {
+        topX[count] = fromX;
+        topY[count] = fromY;
+        bottomX[count] = toX;
+        bottomY[count] = toY;
+        direction[count] = 1;
+      } else {
+        topX[count] = toX;
+        topY[count] = toY;
+        bottomX[count] = fromX;
+        bottomY[count] = fromY;
+        direction[count] = -1;
+      }
+      slope[count] = (bottomX[count] - topX[count]) / (bottomY[count] - topY[count]);
+      count += 1;
+    }
+  }
+  const order = new Int32Array(count);
+  for (let i = 0; i < count; i += 1) order[i] = i;
+  order.sort((a, b) => topY[a] - topY[b]);
+  return { count, topX, topY, bottomY, direction, slope, order };
+}
+
+/**
+ * The pixels that hold a sample point inside the span from start to end. The sample points of a pixel are at
+ * (k + 0.5) / 16 of its width. An edge 0.0025 of a pixel into a pixel paints nothing there, and an edge 0.2 of a
+ * pixel in paints it, as Ghostscript does.
+ * A span too thin to hold any sample point still paints the pixel it lies in, except when it lies across the
+ * line between two pixels: then it paints nothing.
+ * @param {number} start
+ * @param {number} end
+ * @returns {[number, number]} The first pixel painted, and the one after the last.
+ */
+export function touchSpan(start, end) {
+  const first = Math.floor(Math.ceil(start * SAMPLES - 0.5 - 1e-6) / SAMPLES);
+  const after = Math.floor((Math.ceil(end * SAMPLES - 0.5 - 1e-6) - 1) / SAMPLES) + 1;
+  return [first, after];
+}
+
+/**
+ * Moves every coordinate that is a whole pixel but for rounding onto that pixel, in place. Without it a
+ * rectangle that ends at 499.99999 would paint, or miss, a whole row.
+ * @param {Polygon[]} polygons
+ * @returns {Polygon[]} The same polygons.
+ */
+export function snapToPixels(polygons) {
+  for (const polygon of polygons) {
+    const { points } = polygon;
+    for (let i = 0; i < points.length; i += 1) {
+      const whole = Math.round(points[i]);
+      if (Math.abs(points[i] - whole) < SNAP) points[i] = whole;
+    }
+  }
+  return polygons;
+}
+
+/**
+ * Fills polygons by scanline, on 16 sample lines per row of pixels.
+ * 'touch' paints a pixel in full when a sample point of one of its sample lines is inside the shape: no smoothing, so
+ * two shapes of one colour that meet leave no pale seam. It moves the points of the polygons onto whole pixels first.
+ * 'coverage' gives each pixel the exact share of its 16 sample lines that the shape covers, 0 to 255: smooth edges, for text.
+ * @param {Polygon[]} polygons  In device pixels.
+ * @param {boolean} evenOdd  The even-odd rule; otherwise the nonzero winding rule.
+ * @param {{x0: number, y0: number, x1: number, y1: number}} bounds  Nothing is painted outside.
+ * @param {'touch' | 'coverage'} mode
+ * @returns {Mask | null} null when nothing can be painted.
+ */
+export function fillPolygons(polygons, evenOdd, bounds, mode) {
+  const touch = mode === 'touch';
+  if (touch) snapToPixels(polygons);
+  const box = boxOf(polygons);
+  if (!(box.x1 >= box.x0)) return null;
+  const left = Math.max(bounds.x0, Math.floor(box.x0));
+  const top = Math.max(bounds.y0, Math.floor(box.y0));
+  const right = Math.min(bounds.x1, Math.ceil(box.x1));
+  const bottom = Math.min(bounds.y1, Math.ceil(box.y1));
+  if (right <= left || bottom <= top) return null;
+  const width = right - left;
+  const height = bottom - top;
+  const data = new Uint8Array(width * height);
+  const edges = buildEdges(polygons);
+  // For coverage: partial holds the covered part of the pixels at the two ends of a span, steps where a run of whole pixels starts and ends.
+  const partial = touch ? null : new Float32Array(width + 2);
+  const steps = touch ? null : new Float32Array(width + 2);
+  const active = new Int32Array(edges.count);
+  const crossings = new Float64Array(edges.count);
+  const directions = new Int8Array(edges.count);
+  let activeCount = 0;
+  let nextEdge = 0;
+  for (let pixelY = 0; pixelY < height; pixelY += 1) {
+    if (!touch) {
+      partial.fill(0);
+      steps.fill(0);
+    }
+    const row = pixelY * width;
+    for (let sample = 0; sample < SAMPLES; sample += 1) {
+      const sampleY = top + pixelY + (sample + 0.5) / SAMPLES;
+      while (nextEdge < edges.count && edges.topY[edges.order[nextEdge]] <= sampleY) {
+        active[activeCount] = edges.order[nextEdge];
+        activeCount += 1;
+        nextEdge += 1;
+      }
+      let kept = 0;
+      for (let i = 0; i < activeCount; i += 1) {
+        const edge = active[i];
+        if (edges.bottomY[edge] > sampleY) {
+          active[kept] = edge;
+          kept += 1;
+        }
+      }
+      activeCount = kept;
+      if (activeCount < 2) continue;
+      // Where each edge crosses this line, sorted by insertion: the order hardly changes from one line to the next.
+      for (let i = 0; i < activeCount; i += 1) {
+        const edge = active[i];
+        const x = edges.topX[edge] + (sampleY - edges.topY[edge]) * edges.slope[edge];
+        const direction = edges.direction[edge];
+        let slot = i - 1;
+        while (slot >= 0 && crossings[slot] > x) {
+          crossings[slot + 1] = crossings[slot];
+          directions[slot + 1] = directions[slot];
+          slot -= 1;
+        }
+        crossings[slot + 1] = x;
+        directions[slot + 1] = direction;
+      }
+      let winding = 0;
+      for (let i = 0; i < activeCount - 1; i += 1) {
+        winding += directions[i];
+        const inside = evenOdd ? i % 2 === 0 : winding !== 0;
+        if (!inside) continue;
+        if (touch) {
+          const [first, after] = touchSpan(crossings[i], crossings[i + 1]);
+          const from = Math.max(0, first - left);
+          const to = Math.min(width, after - left);
+          for (let x = from; x < to; x += 1) data[row + x] = 255;
+        } else {
+          const from = Math.max(0, crossings[i] - left);
+          const to = Math.min(width, crossings[i + 1] - left);
+          if (to <= from) continue;
+          const firstPixel = Math.floor(from);
+          const lastPixel = Math.floor(to);
+          if (firstPixel === lastPixel) {
+            partial[firstPixel] += to - from;
+          } else {
+            partial[firstPixel] += firstPixel + 1 - from;
+            partial[lastPixel] += to - lastPixel;
+            steps[firstPixel + 1] += 1;
+            steps[lastPixel] -= 1;
+          }
+        }
+      }
+    }
+    if (!touch) {
+      let whole = 0;
+      for (let x = 0; x < width; x += 1) {
+        whole += steps[x];
+        const value = (partial[x] + whole) * (255 / SAMPLES);
+        data[row + x] = value >= 255 ? 255 : value + 0.5;
+      }
+    }
+  }
+  return { x0: left, y0: top, width, height, data };
+}
+
+/**
+ * Fills polygons for the glyphs of a Type 3 font: the 'touch' rule on a grid four times finer, then each pixel
+ * gets the share of its 16 fine pixels that were painted. This is the ink Ghostscript gives such glyphs.
+ * @param {Polygon[]} polygons  In device pixels.
+ * @param {boolean} evenOdd
+ * @param {{x0: number, y0: number, x1: number, y1: number}} bounds
+ * @returns {Mask | null}
+ */
+export function fillPolygonsFine(polygons, evenOdd, bounds) {
+  const FINE = 4;
+  const scaled = polygons.map((polygon) => ({ points: polygon.points.map((value) => value * FINE), closed: polygon.closed }));
+  const fine = fillPolygons(scaled, evenOdd, { x0: bounds.x0 * FINE, y0: bounds.y0 * FINE, x1: bounds.x1 * FINE, y1: bounds.y1 * FINE }, 'touch');
+  if (!fine) return null;
+  const left = Math.floor(fine.x0 / FINE);
+  const top = Math.floor(fine.y0 / FINE);
+  const right = Math.ceil((fine.x0 + fine.width) / FINE);
+  const bottom = Math.ceil((fine.y0 + fine.height) / FINE);
+  const width = right - left;
+  const height = bottom - top;
+  const data = new Uint8Array(width * height);
+  for (let y = 0; y < fine.height; y += 1) {
+    for (let x = 0; x < fine.width; x += 1) {
+      if (!fine.data[y * fine.width + x]) continue;
+      const pixelX = Math.floor((fine.x0 + x) / FINE) - left;
+      const pixelY = Math.floor((fine.y0 + y) / FINE) - top;
+      data[pixelY * width + pixelX] += 1;
+    }
+  }
+  const full = FINE * FINE;
+  for (let i = 0; i < data.length; i += 1) data[i] = Math.min(255, Math.round((data[i] * 255) / full));
+  return { x0: left, y0: top, width, height, data };
+}
+
+/**
+ * @param {Polygon[]} polygons  In device pixels.
+ * @returns {{x0: number, y0: number, x1: number, y1: number} | null} The rectangle, when the polygons are one
+ *   rectangle with level and upright sides; otherwise null.
+ */
+export function asRectangle(polygons) {
+  if (polygons.length !== 1) return null;
+  const p = polygons[0].points;
+  const corners = p.length / 2;
+  // Four corners, or five when the last repeats the first.
+  if (corners !== 4 && !(corners === 5 && p[0] === p[8] && p[1] === p[9])) return null;
+  const upright = (p[0] === p[2] && p[3] === p[5] && p[4] === p[6] && p[7] === p[1])
+    || (p[1] === p[3] && p[2] === p[4] && p[5] === p[7] && p[6] === p[0]);
+  if (!upright) return null;
+  const xs = [p[0], p[2], p[4], p[6]];
+  const ys = [p[1], p[3], p[5], p[7]];
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/**
+ * @param {number[]} points  A closed outline.
+ * @returns {number[]} The same outline, turned the other way round when its signed area is negative, so that the
+ *   pieces of a stroke all wind the same way and their union is what the nonzero rule fills.
+ */
+function windPositive(points) {
+  let doubleArea = 0;
+  for (let i = 0, corners = points.length / 2; i < corners; i += 1) {
+    const next = (i + 1) % corners;
+    doubleArea += points[2 * i] * points[2 * next + 1] - points[2 * next] * points[2 * i + 1];
+  }
+  if (doubleArea >= 0) return points;
+  const reversed = [];
+  for (let i = points.length / 2 - 1; i >= 0; i -= 1) reversed.push(points[2 * i], points[2 * i + 1]);
+  return reversed;
+}
+
+/**
+ * @param {number} centreX  In user space.
+ * @param {number} centreY
+ * @param {number} radius
+ * @param {Matrix} matrix  User space to device.
+ * @returns {number[]} A circle of 24 corners, in device pixels: a round cap, a round join or a dot.
+ */
+function circle(centreX, centreY, radius, matrix) {
+  const CORNERS = 24;
+  const points = [];
+  for (let i = 0; i < CORNERS; i += 1) {
+    const angle = (2 * Math.PI * i) / CORNERS;
+    const [x, y] = apply(matrix, centreX + radius * Math.cos(angle), centreY + radius * Math.sin(angle));
+    points.push(x, y);
+  }
+  return points;
+}
+
+/**
+ * Cuts a line into its dashes (ISO 32000-1, 8.4.3.6).
+ * @param {Polygon} polygon  In user space.
+ * @param {number[]} dash  The lengths of dashes and gaps, in turn.
+ * @param {number} phase  How far into the pattern the line starts.
+ * @returns {Polygon[]} The dashes, each an open line. The polygon itself when the pattern has no length.
+ */
+function splitIntoDashes(polygon, dash, phase) {
+  const total = dash.reduce((sum, length) => sum + length, 0);
+  if (!(total > 0)) return [polygon];
+  const points = polygon.points.slice();
+  if (polygon.closed) points.push(points[0], points[1]);
+  const dashes = [];
+  // A pattern of odd length is read twice, so that dashes and gaps swap on the second pass.
+  const pattern = dash.length % 2 ? dash.concat(dash) : dash;
+  let offset = phase % (total * (dash.length % 2 ? 2 : 1));
+  let index = 0;
+  let on = true;
+  let remaining = pattern[0];
+  while (offset > 0) {
+    if (offset >= remaining) {
+      offset -= remaining;
+      index = (index + 1) % pattern.length;
+      remaining = pattern[index];
+      on = !on;
+    } else {
+      remaining -= offset;
+      offset = 0;
+    }
+  }
+  let current = on ? [points[0], points[1]] : null;
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    let fromX = points[i];
+    let fromY = points[i + 1];
+    const toX = points[i + 2];
+    const toY = points[i + 3];
+    let length = Math.hypot(toX - fromX, toY - fromY);
+    while (length > remaining) {
+      const share = remaining / length;
+      fromX += (toX - fromX) * share;
+      fromY += (toY - fromY) * share;
+      length -= remaining;
+      if (on) {
+        current.push(fromX, fromY);
+        dashes.push({ points: current, closed: false });
+        current = null;
+      } else {
+        current = [fromX, fromY];
+      }
+      index = (index + 1) % pattern.length;
+      remaining = pattern[index];
+      on = !on;
+      // A dash or gap of no length would never end.
+      if (remaining <= 0) remaining = 1e-6;
+    }
+    remaining -= length;
+    if (on) current.push(toX, toY);
+  }
+  if (on && current && current.length >= 4) dashes.push({ points: current, closed: false });
+  return dashes;
+}
+
+/**
+ * The outline of a stroke, as closed polygons whose union, filled with the nonzero rule, is the stroke: one
+ * rectangle per piece of line, and a shape for each cap and join (ISO 32000-1, 8.4.3). The line width and the
+ * dashes are sizes in user space, so the outline is built there and then taken through the matrix.
+ * @param {Polygon[]} userPolygons  The path in user space: flatten() with the identity matrix.
+ * @param {Matrix} matrix  User space to device.
+ * @param {{width: number, cap: number, join: number, miter: number, dash: number[], phase: number}} line
+ *   cap: 0 butt, 1 round, 2 square. join: 0 miter, 1 round, 2 bevel. miter: the miter limit.
+ * @returns {Polygon[]} In device pixels.
+ */
+export function strokePolygons(userPolygons, matrix, { width, cap, join, miter, dash, phase }) {
+  const outline = [];
+  const half = width / 2;
+  const add = (points) => outline.push({ points: windPositive(points), closed: true });
+  const toDevice = (userPoints) => {
+    const devicePoints = [];
+    for (let i = 0; i < userPoints.length; i += 2) {
+      const [x, y] = apply(matrix, userPoints[i], userPoints[i + 1]);
+      devicePoints.push(x, y);
+    }
+    return devicePoints;
+  };
+  let lines = [];
+  for (const polygon of userPolygons) {
+    // A point repeated has no direction, so it is dropped; so is the last point of a closed line when it repeats the first.
+    const points = [polygon.points[0], polygon.points[1]];
+    for (let i = 2; i < polygon.points.length; i += 2) {
+      if (polygon.points[i] !== points[points.length - 2] || polygon.points[i + 1] !== points[points.length - 1]) points.push(polygon.points[i], polygon.points[i + 1]);
+    }
+    if (polygon.closed && points.length > 4 && points[0] === points[points.length - 2] && points[1] === points[points.length - 1]) {
+      points.pop();
+      points.pop();
+    }
+    lines.push({ points, closed: polygon.closed });
+  }
+  if (dash && dash.length) lines = lines.flatMap((line) => splitIntoDashes(line, dash, phase));
+  for (const line of lines) {
+    const q = line.points;
+    const corners = q.length / 2;
+    if (corners === 1) {
+      // A line of no length shows only its caps: a dot or a square.
+      if (cap === 1) add(circle(q[0], q[1], half, matrix));
+      else if (cap === 2) add(toDevice([q[0] - half, q[1] - half, q[0] + half, q[1] - half, q[0] + half, q[1] + half, q[0] - half, q[1] + half]));
+      continue;
+    }
+    const pieces = line.closed ? corners : corners - 1;
+    for (let i = 0; i < pieces; i += 1) {
+      const next = (i + 1) % corners;
+      let fromX = q[2 * i];
+      let fromY = q[2 * i + 1];
+      let toX = q[2 * next];
+      let toY = q[2 * next + 1];
+      const deltaX = toX - fromX;
+      const deltaY = toY - fromY;
+      const length = Math.hypot(deltaX, deltaY);
+      if (length === 0) continue;
+      // The direction of the piece, and its normal at half the line width.
+      const directionX = deltaX / length;
+      const directionY = deltaY / length;
+      const normalX = -directionY * half;
+      const normalY = directionX * half;
+      if (!line.closed && cap === 2) {
+        if (i === 0) {
+          fromX -= directionX * half;
+          fromY -= directionY * half;
+        }
+        if (i === pieces - 1) {
+          toX += directionX * half;
+          toY += directionY * half;
+        }
+      }
+      add(toDevice([fromX + normalX, fromY + normalY, toX + normalX, toY + normalY, toX - normalX, toY - normalY, fromX - normalX, fromY - normalY]));
+      if (!line.closed && cap === 1) {
+        if (i === 0) add(circle(q[0], q[1], half, matrix));
+        if (i === pieces - 1) add(circle(q[2 * next], q[2 * next + 1], half, matrix));
+      }
+      // The join with the piece that follows, at the point where they meet.
+      if (!(line.closed || i < pieces - 1)) continue;
+      const after = (next + 1) % corners;
+      const nextDeltaX = q[2 * after] - toX;
+      const nextDeltaY = q[2 * after + 1] - toY;
+      const nextLength = Math.hypot(nextDeltaX, nextDeltaY);
+      if (nextLength === 0) continue;
+      const nextDirectionX = nextDeltaX / nextLength;
+      const nextDirectionY = nextDeltaY / nextLength;
+      const cross = directionX * nextDirectionY - directionY * nextDirectionX;
+      const dot = directionX * nextDirectionX + directionY * nextDirectionY;
+      // Two pieces in one straight line need no join.
+      if (Math.abs(cross) < 1e-9 && dot > 0) continue;
+      if (join === 1) {
+        add(circle(toX, toY, half, matrix));
+        continue;
+      }
+      // The join is on the outer side of the turn. (directionY, -directionX) is the normal to the right, and a turn
+      // to the left (cross above 0) leaves its gap on the right.
+      const side = cross > 0 ? 1 : -1;
+      const outer1X = toX + side * (directionY * half);
+      const outer1Y = toY + side * (-directionX * half);
+      const outer2X = toX + side * (nextDirectionY * half);
+      const outer2Y = toY + side * (-nextDirectionX * half);
+      if (join === 0) {
+        // The miter is as long as half the width over the sine of half the angle between the pieces; past the limit the join is a bevel.
+        const cosine = -dot;
+        const sineOfHalf = Math.sqrt(Math.max(0, (1 - cosine) / 2));
+        if (sineOfHalf > 1e-9 && 1 / sineOfHalf <= miter) {
+          const towardsX = outer1X + outer2X - 2 * toX;
+          const towardsY = outer1Y + outer2Y - 2 * toY;
+          const towardsLength = Math.hypot(towardsX, towardsY);
+          const miterLength = half / sineOfHalf;
+          const tipX = toX + (towardsX / towardsLength) * miterLength;
+          const tipY = toY + (towardsY / towardsLength) * miterLength;
+          add(toDevice([toX, toY, outer1X, outer1Y, tipX, tipY, outer2X, outer2Y]));
+          continue;
+        }
+      }
+      add(toDevice([toX, toY, outer1X, outer1Y, outer2X, outer2Y]));
+    }
+  }
+  return outline;
+}
