@@ -95,6 +95,24 @@ test('an axial gradient goes from its first colour to its last along its axis, a
   assert.deepEqual(filled.inksAt(10, 50), [0, 0, 0, 0]);
 });
 
+test('a gradient that is not extended, and a function-based shading, paint every pixel their ends or their domain touch', async () => {
+  const black = { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 1], C1: [0, 0, 0, 1], N: 1 };
+  // Ends at 20.2 and 40.2: pixels 20 to 40, the first and the last touched by only a part.
+  const axial = await drawOne('/Sh0 sh', { Shading: { Sh0: { ShadingType: 2, ColorSpace: 'DeviceCMYK', Coords: [20.2, 0, 40.2, 0], Extend: [false, false], Function: black } } });
+  const inked = (page, x, y) => page.inksAt(x, y)[3] === 255;
+  assert.deepEqual([19, 20, 40, 41].map((x) => inked(axial, x, 30)), [false, true, true, false]);
+  // A function-based shading over x 50.7 to 70.3 and y 10.2 to 30.4 of the page: columns 50 to 70, rows 42 to 61.
+  const fn = (doc) => doc.context.register(doc.context.flateStream('{ pop pop 0 0 0 1 }', { FunctionType: 4, Domain: [0, 1, 0, 1], Range: [0, 1, 0, 1, 0, 1, 0, 1] }));
+  const [based] = await draw((doc) => [{ content: '/P0 scn 0 0 144 72 re f'.replace('/P0 scn', '/Pattern cs /P0 scn'), resources: { Pattern: { P0: doc.context.register(doc.context.obj({ PatternType: 2, Shading: { ShadingType: 1, ColorSpace: 'DeviceCMYK', Domain: [0, 1, 0, 1], Matrix: [19.6, 0, 0, 20.2, 50.7, 10.2], Function: fn(doc) } })) } } }]);
+  const box = (page) => {
+    const xs = [];
+    const ys = [];
+    for (let y = 0; y < page.height; y += 1) for (let x = 0; x < page.width; x += 1) if (inked(page, x, y)) { xs.push(x); ys.push(y); }
+    return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  };
+  assert.deepEqual(box(based), [50, 70, 41, 61]);
+});
+
 test('a radial gradient is its first colour at the centre and its last at the rim', async () => {
   const page = await drawOne('/Sh0 sh', { Shading: { Sh0: { ShadingType: 3, ColorSpace: 'DeviceCMYK', Coords: [72, 36, 0, 72, 36, 30], Function: { FunctionType: 2, Domain: [0, 1], C0: [1, 0, 0, 0], C1: [0, 0, 1, 0], N: 1 } } } });
   closeTo(page.inksAt(72, 36), [255, 0, 0, 0], 8);

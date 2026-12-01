@@ -52,7 +52,10 @@ What it draws differently from Ghostscript:
 
 Other limits of the engine:
 
-- Shapes are not smoothed, as with Ghostscript: a rounded corner or the edge of a turned photograph shows steps at the resolution of the page. Gradients have the 256 levels of 8 bits and are not dithered.
+- Shapes are not smoothed, as with Ghostscript: a rounded corner or the edge of a turned photograph shows steps at the resolution of the page. A fill, a clip and a stroke paint every pixel the shape touches, with its edges taken to 1/256 of a pixel. A line with stroke adjustment is the width rounded plus one pixel thick, and a line thinner than a pixel is one pixel. Gradients have the 256 levels of 8 bits and are not dithered.
+- The curves of a shape are cut into straight pieces in the engine's own way. Along a round corner of a line or a large circle, a pixel here and there differs from Ghostscript's.
+- An edge that lies exactly on a pixel line can differ by one pixel from Ghostscript, which there depends on rounding inside it.
+- Ghostscript draws an image in a tiling pattern one pixel larger, up and to the left, than the same image drawn directly. That is a fault, and the engine does not copy it.
 - A line thinner than a sixteenth of a pixel may be drawn one pixel wide or not at all.
 - A page is drawn in memory. Up to 40 million pixels it is held whole, at four bytes a pixel, next to its images, which are decoded whole. A larger page is drawn in bands of about 8 million pixels; a transparency group or a soft mask is then as large as a band.
 - A TIFF larger than 4 GB cannot be written.

@@ -83,6 +83,26 @@ const IDENTITY = [1, 0, 0, 1, 0, 0];
 /** The operators that put ink on the page: paths, shadings, images and text. */
 const PAINTING_OPERATORS = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'sh', 'Do', 'BI', 'Tj', 'TJ', "'", '"']);
 
+/** How far, in user space, the band of a gradient that goes on without end is taken: past any page. */
+const FAR = 1e6;
+
+/**
+ * @param {number[]} coords  The start and end of an axial shading: x0, y0, x1, y1.
+ * @param {boolean} extendStart
+ * @param {boolean} extendEnd
+ * @returns {number[][]} The four corners, in the space of the shading, of the band across the axis that the gradient paints: from its start, or from far before it when it is extended, to its end, or far past it.
+ */
+function bandAcrossAxis(coords, extendStart, extendEnd) {
+  const [startX, startY, endX, endY] = coords;
+  const length = Math.hypot(endX - startX, endY - startY) || 1;
+  const alongX = (endX - startX) / length;
+  const alongY = (endY - startY) / length;
+  const from = extendStart ? -FAR : 0;
+  const to = extendEnd ? FAR : length;
+  const corner = (distance, across) => [startX + alongX * distance - alongY * across, startY + alongY * distance + alongX * across];
+  return [corner(from, -FAR), corner(to, -FAR), corner(to, FAR), corner(from, FAR)];
+}
+
 /** The text render modes that paint the inside of the letters, and those that paint their outline. */
 const FILLING_TEXT_MODES = new Set([0, 2, 4, 6]);
 const STROKING_TEXT_MODES = new Set([1, 2, 5, 6]);
@@ -1098,6 +1118,20 @@ export class Renderer {
   }
 
   /**
+   * @param {Polygon[]} polygons  A region in device pixels.
+   * @returns {(x: number, y: number) => boolean} Whether any part of the region lies in the pixel x, y, within the clip's box.
+   */
+  touchTester(polygons) {
+    const mask = coverPolygons(polygons, false, this.clipBox());
+    if (!mask) return () => false;
+    return (x, y) => {
+      const column = x - mask.x0;
+      const row = y - mask.y0;
+      return column >= 0 && row >= 0 && column < mask.width && row < mask.height && mask.data[row * mask.width + column] !== 0;
+    };
+  }
+
+  /**
    * Reads a shading (ISO 32000-1, 8.7.4.5): function based (type 1), axial (type 2) or radial (type 3). The colour
    * of a pixel is that of its centre.
    * @param {import('pdf-lib').PDFObject} shading
@@ -1123,14 +1157,20 @@ export class Renderer {
 
     if (type === 1) {
       const domain = this.numbersOf(dict.lookup(name('Domain'))) ?? [0, 1, 0, 1];
-      const inverseOfOwn = invert(this.numbersOf(dict.lookup(name('Matrix'))) ?? IDENTITY);
+      const ownMatrix = this.numbersOf(dict.lookup(name('Matrix'))) ?? IDENTITY;
+      const inverseOfOwn = invert(ownMatrix);
+      // The domain is painted on every pixel it touches; a pixel whose centre is outside takes the colour of the nearest point of the domain.
+      const corners = [[domain[0], domain[2]], [domain[1], domain[2]], [domain[1], domain[3]], [domain[0], domain[3]]];
+      const touched = this.touchTester([{ points: corners.flatMap(([u, v]) => apply(matrix, ...apply(ownMatrix, u, v))), closed: true }]);
       return (x, y, out) => {
-        const [userX, userY] = apply(inverse, x + 0.5, y + 0.5);
-        const [inputX, inputY] = apply(inverseOfOwn, userX, userY);
-        if (inputX < domain[0] || inputX > domain[1] || inputY < domain[2] || inputY > domain[3]) {
+        if (!touched(x, y)) {
           out[4] = 0;
           return;
         }
+        const [userX, userY] = apply(inverse, x + 0.5, y + 0.5);
+        const [rawX, rawY] = apply(inverseOfOwn, userX, userY);
+        const inputX = Math.min(domain[1], Math.max(domain[0], rawX));
+        const inputY = Math.min(domain[3], Math.max(domain[2], rawY));
         const ink = colourAt([inputX, inputY]);
         out[0] = ink[0];
         out[1] = ink[1];
@@ -1162,23 +1202,19 @@ export class Renderer {
       const axisX = endX - startX;
       const axisY = endY - startY;
       const axisSquared = axisX * axisX + axisY * axisY;
+      // Where the gradient is not extended it still paints every pixel that the band between its ends touches.
+      const touched = extendStart && extendEnd ? null : this.touchTester([{ points: bandAcrossAxis(coords, extendStart, extendEnd).flatMap(([px, py]) => apply(matrix, px, py)), closed: true }]);
       return (x, y, out) => {
         const userX = inverse[0] * (x + 0.5) + inverse[2] * (y + 0.5) + inverse[4];
         const userY = inverse[1] * (x + 0.5) + inverse[3] * (y + 0.5) + inverse[5];
         let position = ((userX - startX) * axisX + (userY - startY) * axisY) / axisSquared;
-        if (position < 0) {
-          if (!extendStart) {
+        if ((position < 0 && !extendStart) || (position > 1 && !extendEnd)) {
+          if (!touched(x, y)) {
             out[4] = 0;
             return;
           }
-          position = 0;
-        } else if (position > 1) {
-          if (!extendEnd) {
-            out[4] = 0;
-            return;
-          }
-          position = 1;
         }
+        position = Math.min(1, Math.max(0, position));
         writeColour(position, out);
       };
     }
