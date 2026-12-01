@@ -274,3 +274,12 @@ test('hinting does not change which plate black text is on', async () => {
   const inks = pixels.inksAt(32, pixels.height - 31);
   assert.deepEqual(inks, [0, 0, 0, 255]);
 });
+
+test('a glyph origin is put on a whole pixel after it is rounded to 1/256 of a pixel, as Ghostscript does', async () => {
+  const { wholePixel } = await import('../src/raster/raster.js');
+  assert.equal(wholePixel(206.4999914), 207);
+  assert.equal(wholePixel(1225.49994894), 1226);
+  assert.equal(wholePixel(206.4960), 206);
+  assert.equal(wholePixel(206.5), 207);
+  assert.equal(wholePixel(206.2), 206);
+});

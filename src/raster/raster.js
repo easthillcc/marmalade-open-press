@@ -237,6 +237,16 @@ function luminosityOf(ink) {
 const MIN_HINTED_SIZE = 4;
 const MAX_HINTED_SIZE = 1000;
 
+/**
+ * The whole pixel a glyph origin is put on. Ghostscript holds positions in 1/256 of a pixel, and rounds them to the nearest
+ * of those first: an origin at 206.49999 is at 206.5, and goes to 207.
+ * @param {number} position
+ * @returns {number}
+ */
+export function wholePixel(position) {
+  return Math.round(Math.round(position * 256) / 256);
+}
+
 /** Draws one page. Make one, then ask for the rows wanted. */
 export class Renderer {
   /**
@@ -1465,7 +1475,7 @@ export class Renderer {
     // The fitted outline is in pixels and is not scaled back to the exact size.
     let path = font.hintedPaths.get(contours);
     if (!path) font.hintedPaths.set(contours, (path = pathOfContours(contours)));
-    return { path, matrix: [a / size, b / size, c / size, d / size, Math.round(e), Math.round(f)] };
+    return { path, matrix: [a / size, b / size, c / size, d / size, wholePixel(e), wholePixel(f)] };
   }
 
   /**
