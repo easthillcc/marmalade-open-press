@@ -19,6 +19,7 @@ The project is new: it was first released in November 2026. It has one maintaine
 
 Candidates, in no order. None of them is started.
 
+- Text in fonts without instructions fitted to the grid as Ghostscript fits it, and less memory for the native engine, which today needs up to twice as much as Ghostscript at 600 dpi.
 - A cap on total ink. Today it is measured and reported, not limited.
 - Compressed CMYK images. Today they are lossless, so files are large.
 - Spot colours and overprint.
