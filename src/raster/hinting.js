@@ -1087,6 +1087,22 @@ export class Hinter {
     if (opcode & 16) gs.rp0 = p;
   }
 
+  /**
+   * Runs a program on an empty glyph at one size and gives what it left. For tests of the instructions.
+   * @param {Uint8Array} code
+   * @param {number} [ppem]
+   * @returns {{stack: number[], storage: number[], cvt: number[]}}
+   * @throws {HintingUnsupported | Error} When the program uses an instruction this does not run, or goes wrong.
+   */
+  probe(code, ppem = 16) {
+    const size = this.sizeFor(ppem);
+    this.ppem = Math.round(ppem);
+    this.scale = (ppem * ONE) / this.font.unitsPerEm;
+    this.begin({ cvt: size.cvt.slice(), storage: size.storage.slice(), twilight: new Zone(size.twilight.count) }, size.state.copy());
+    this.execute(code, CONTROL_PROGRAM);
+    return { stack: this.stack.slice(), storage: this.storage, cvt: this.cvt };
+  }
+
   // ---------- Glyphs
 
   /**

@@ -1255,7 +1255,8 @@ export class Renderer {
    * Reads a font. Two kinds are drawn, the two Chromium writes: a Type 0 font over TrueType outlines, with two
    * byte codes that are glyph numbers (Identity-H), and a Type 3 font, whose glyphs are small content streams.
    * @param {PDFDict} dict
-   * @returns {{kind: 'truetype', outlines: TrueType, widthOf: (code: number) => number, glyphOfCode: Buffer | null}
+   * @returns {{kind: 'truetype', outlines: TrueType, widthOf: (code: number) => number, glyphOfCode: Buffer | null,
+   *   hinter: Hinter | null, hintingBroken: string | null, hintedPaths: WeakMap<object, import('./geom.js').PathSegment[]>}
    *   | {kind: 'type3', fontMatrix: number[], glyphs: PDFDict, resources: PDFDict | undefined, glyphNames: string[], widthOf: (code: number) => number}}
    *   widthOf gives the advance of a code in text space, for a font size of 1.
    */
@@ -1290,7 +1291,7 @@ export class Renderer {
       let glyphOfCode = null;
       if (cidToGid instanceof PDFRawStream) glyphOfCode = decodeStream(cidToGid).bytes;
       else if (cidToGid && textOf(cidToGid) !== 'Identity') this.fail(`CIDToGIDMap ${textOf(cidToGid)}`);
-      return { kind: 'truetype', outlines: new TrueType(decodeStream(fontFile).bytes), widthOf: (code) => (widths.get(code) ?? defaultWidth) / 1000, glyphOfCode };
+      return { kind: 'truetype', outlines: new TrueType(decodeStream(fontFile).bytes), widthOf: (code) => (widths.get(code) ?? defaultWidth) / 1000, glyphOfCode, hinter: null, hintingBroken: null, hintedPaths: new WeakMap() };
     }
     if (subtype === 'Type3') {
       const fontMatrix = this.numbersOf(dict.lookup(name('FontMatrix')));
@@ -1359,7 +1360,7 @@ export class Renderer {
    * The outline of a glyph fitted to the pixel grid by the font's own instructions, as Ghostscript draws it: the font is
    * set to a size in whole pixels per em (when its header says so; otherwise to the exact size), the glyph is fitted at
    * that size, and the result is put on a whole pixel. The glyph may be turned or mirrored, but not stretched or sheared.
-   * @param {{outlines: TrueType, hinter?: Hinter, hintingBroken?: string}} font
+   * @param {{outlines: TrueType, hinter: Hinter | null, hintingBroken: string | null, hintedPaths: WeakMap<object, import('./geom.js').PathSegment[]>}} font
    * @param {number} glyph
    * @param {Matrix} glyphMatrix  Glyph space, at a font size of 1, to device pixels.
    * @returns {{path: import('./geom.js').PathSegment[], matrix: Matrix} | null} The path in pixels and the matrix that places it,
@@ -1383,7 +1384,9 @@ export class Renderer {
     }
     if (!contours) return null;
     // The fitted outline is in pixels and is not scaled back to the exact size.
-    return { path: pathOfContours(contours), matrix: [a / size, b / size, c / size, d / size, Math.round(e), Math.round(f)] };
+    let path = font.hintedPaths.get(contours);
+    if (!path) font.hintedPaths.set(contours, (path = pathOfContours(contours)));
+    return { path, matrix: [a / size, b / size, c / size, d / size, Math.round(e), Math.round(f)] };
   }
 
   /**
