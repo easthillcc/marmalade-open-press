@@ -78,7 +78,7 @@ A page's scripts still run, and the container still has a network. For a page yo
 - **Chromium** comes from the base image, `mcr.microsoft.com/playwright:v1.66.1-noble`. Its tag is the Playwright version in `package.json`, so the Chromium build is the one that version was tested with.
 - **Ghostscript** is 10.08.1, built from the source release in the `Dockerfile` and checked against its SHA-256. It is used only with `--engine ghostscript`. The tests pass with this version. The Ghostscript that Ubuntu 24.04 ships (10.02.1) stops on the profile options of the `x1a`, `x3` and `tiff` steps, which is why the image does not use it.
 - **The packages of the tool** come from `package-lock.json`, with `npm ci --omit=dev`.
-- **Node** is whatever the base image carries: 26.13.1 in the image checked below. The tool needs Node 22 or later.
+- **Node** is whatever the base image carries: 26.15.1 in the image checked below. The tool needs Node 22 or later.
 
 The base tag is a version, not a digest, so a rebuild months later can pick up a rebuilt base image. To pin it exactly, replace the tag with the digest of `docker buildx imagetools inspect mcr.microsoft.com/playwright:v1.66.1-noble`.
 
@@ -100,15 +100,15 @@ USER pwuser
 
 On an arm64 machine (Apple silicon, through Docker on OrbStack), with the image built as above:
 
-- `poster.html` from `examples/` with `--bleed 3 --check`, and again with `--format x1a`, wrote their PDFs and printed the usual report. The x1a run said `Format: PDF/X-1a:2001, written by Ghostscript 10.06.0`. `--format tiff` wrote a TIFF.
-- `gs --version` in the image says 10.06.0.
+- `poster.html` from `examples/` with `--bleed 3 --check`, and again with `--format x1a`, wrote their PDFs and printed the usual report. The x1a run said `Format: PDF/X-1a:2001, written by Marmalade Open Press`. With `--engine ghostscript` it said `written by Ghostscript 10.08.1`, and `--format tiff` wrote a TIFF.
+- `gs --version` in the image says 10.08.1.
 - The project's tests, run in the container on a copy of the repository (`npm ci`, `npm test`): all passed, none skipped.
 - `open-press mcp` over `docker run -i` answered an `initialize` request.
 - Chromium started with its sandbox off as `pwuser` with no extra flags, and with its sandbox on only with `--cap-add=SYS_ADMIN`.
 
-These checks were made with version 1.2.0, when Ghostscript was the only engine for `x1a` and `tiff`. They have not been made again since the native engine became the default. With it, the same x1a run says `written by Marmalade Open Press`, and `--engine ghostscript` gives the line above.
+These checks were made with version 1.4.1, except the last one, about the sandbox, which was made with version 1.2.0.
 
-Not checked: the image with the native engine as the default, an amd64 machine, another Docker than OrbStack, Windows, and a client that starts the MCP server from its `mcpServers` block.
+Not checked: an amd64 machine by hand (CI builds the image and prints the poster on one), another Docker than OrbStack, Windows, and a client that starts the MCP server from its `mcpServers` block.
 
 ## What it does not do
 
