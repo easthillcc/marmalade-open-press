@@ -13,7 +13,7 @@ The project is new: it was first released in November 2026. It has one maintaine
 - **Windows.** The tests run on Linux and macOS. On Windows they run as an experiment that cannot fail the build, and nobody has yet used the tool there.
 - **A commercial preflight.** No result from a commercial preflight tool is published. The files are PDF/X in structure, and the tests check the structure, but a printer's preflight has the last word.
 - **The native engine on a press.** The engine that makes PDF/X-1a, PDF/X-3 and TIFF by default is new. Its files are checked by the tests, pixel by pixel on pages made for them, and not yet by a press proof or a commercial preflight. It draws what Chromium prints and refuses the rest: [Limits](limits.md#the-native-engine) has the list.
-- **Other Ghostscript versions.** Ghostscript 10.06 is the version the Ghostscript engine was tested with. Older ones may flatten differently or fail: Ubuntu 24.04's Ghostscript 10.02.1 stops `--format x1a --engine ghostscript` with a rangecheck error. See [Output formats](output-formats.md#ghostscript).
+- **Other Ghostscript versions.** The Ghostscript engine is tested with Ghostscript 10.06 and 10.08.1. Older ones may flatten differently or fail: Ubuntu 24.04's Ghostscript 10.02.1 stops `--format x1a --engine ghostscript` with a rangecheck error. See [Output formats](output-formats.md#ghostscript).
 
 ## What may come
 

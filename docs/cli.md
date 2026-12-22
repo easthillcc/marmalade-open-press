@@ -53,7 +53,7 @@ open-press examples/poster.html examples/poster.pdf --bleed 3 --json
 ```json
 {
   "tool": "Marmalade Open Press",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "ok": true,
   "exitCode": 0,
   "format": "x4",

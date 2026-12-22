@@ -6,7 +6,9 @@
 # skip and its "not installed" paths are tested.
 # It also proves that the type declarations still emit. A Windows row runs without Ghostscript: the
 # tool has never been run there, so that row is experimental and cannot turn the workflow red.
-# The release workflow calls this file before it publishes.
+# The release workflow calls this file before it publishes. It leaves the macOS row out: GitHub does not
+# always find a macOS machine, and a release waited 15 minutes for one and then stopped. That row runs on
+# every pull request and on main, so look at it there before a release.
 
 name: test
 
@@ -26,28 +28,27 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }}, ${{ matrix.ghostscript && 'with' || 'without' }} Ghostscript${{ matrix.experimental && ' (experimental)' || '' }}
+    name: ${{ matrix.os }}, ${{ matrix.ghostscript && 'with' || 'without' }} Ghostscript${{ matrix.os == 'windows-latest' && ' (experimental)' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    # Only the rows marked experimental may fail without failing the workflow.
-    continue-on-error: ${{ matrix.experimental == true }}
+    # Only the experimental row may fail without failing the workflow.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            ghostscript: true
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        ghostscript: [true, false]
+        exclude:
           - os: macos-latest
-            ghostscript: true
-          - os: ubuntu-latest
             ghostscript: false
           - os: windows-latest
-            ghostscript: false
-            experimental: true
+            ghostscript: true
+          # In a called workflow, github.workflow is the name of the caller.
+          - os: ${{ github.workflow == 'release' && 'macos-latest' || 'none' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

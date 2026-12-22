@@ -16,7 +16,7 @@ The tool reads files and pages you give it and writes PDFs and TIFFs. Problems w
 
 ## What to know before you point it at the web
 
-`render` opens the page in Chromium, through Playwright, and runs its scripts, as a browser would. Give it pages you trust, or run it in a sandbox or a container. A page can load other resources from the network or from `file://` addresses, as any page in a browser can.
+`render` opens the page in Chromium, through Playwright, and runs its scripts, as a browser would. Playwright starts Chromium with Chromium's own sandbox switched off, and the tool does not change that. Give it pages you trust, or run it in a sandbox or a container. A page can load other resources from the network or from `file://` addresses, as any page in a browser can.
 
 The native engine, which makes PDF/X-1a, PDF/X-3 and TIFF by default, runs inside the Node process and starts no other program. It reads the PDF that `convert` wrote, so what a hostile page can put in front of it is what Chromium agrees to print.
 

@@ -75,12 +75,12 @@ A page's scripts still run, and the container still has a network. For a page yo
 
 ## What is pinned
 
-- **Chromium** comes from the base image, `mcr.microsoft.com/playwright:v1.65.0-noble`. Its tag is the Playwright version in `package.json`, so the Chromium build is the one that version was tested with.
-- **Ghostscript** is 10.06.0, built from the source release in the `Dockerfile` and checked against its SHA-256. It is used only with `--engine ghostscript`. The tests were written with this version. The Ghostscript that Ubuntu 24.04 ships (10.02.1) stops on the profile options of the `x1a`, `x3` and `tiff` steps, which is why the image does not use it.
+- **Chromium** comes from the base image, `mcr.microsoft.com/playwright:v1.66.1-noble`. Its tag is the Playwright version in `package.json`, so the Chromium build is the one that version was tested with.
+- **Ghostscript** is 10.08.1, built from the source release in the `Dockerfile` and checked against its SHA-256. It is used only with `--engine ghostscript`. The tests pass with this version. The Ghostscript that Ubuntu 24.04 ships (10.02.1) stops on the profile options of the `x1a`, `x3` and `tiff` steps, which is why the image does not use it.
 - **The packages of the tool** come from `package-lock.json`, with `npm ci --omit=dev`.
 - **Node** is whatever the base image carries: 26.13.1 in the image checked below. The tool needs Node 22 or later.
 
-The base tag is a version, not a digest, so a rebuild months later can pick up a rebuilt base image. To pin it exactly, replace the tag with the digest of `docker buildx imagetools inspect mcr.microsoft.com/playwright:v1.65.0-noble`.
+The base tag is a version, not a digest, so a rebuild months later can pick up a rebuilt base image. To pin it exactly, replace the tag with the digest of `docker buildx imagetools inspect mcr.microsoft.com/playwright:v1.66.1-noble`.
 
 ## Fonts
 
