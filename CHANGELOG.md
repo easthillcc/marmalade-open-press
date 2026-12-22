@@ -2,6 +2,16 @@
 
 Marmalade Open Press, made by [Marmalade](https://marmalade.family).
 
+## 1.4.1
+
+Newer parts, for their security fixes. The output does not move: the example PDFs, drawn again, have the same inks in every pixel at 300 dpi.
+
+- Playwright 1.66.1, which brings Chromium 161 in place of 158. After the update, run `npx playwright install chromium` once.
+- sharp 0.35.6: fixes for memory leaks, and for an ICC profile that could be damaged when it is kept in an image.
+- The `Dockerfile` builds Ghostscript 10.08.1 in place of 10.06.0. Releases before 10.08.0 have published flaws, among them ways around `-dSAFER`. Ghostscript is still used only with `--engine ghostscript`. If you use your own, update it too.
+- SECURITY.md says that Chromium runs with its own sandbox switched off, which only the Docker page said before.
+- For maintainers: a release no longer waits for a macOS machine that GitHub may not find, the GitHub actions are up to date, and TypeScript is 7.1.2.
+
 ## 1.4.0
 
 Found by installing 1.3.0 from npm as a stranger would, and printing hostile pages with both engines.

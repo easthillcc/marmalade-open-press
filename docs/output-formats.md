@@ -45,7 +45,7 @@ It never draws a guess, and it never switches to Ghostscript by itself: the two 
 
 Ghostscript is a separate program with its own licence, the AGPL, and it is not part of this package. Install it with `brew install ghostscript` on macOS or `apt install ghostscript` on Debian and Ubuntu. When it is asked for and not found, the run stops with exit code 2 and a line that says how to install it. If your Ghostscript goes by another name, such as `gswin64c` on Windows, give that name in the environment variable `OPEN_PRESS_GS`.
 
-Ghostscript 10.06 is the version the tool was tested with. Older versions may flatten differently, and some may fail: Ubuntu 24.04's own package, Ghostscript 10.02.1, stops `--format x1a` with a rangecheck error. [Docker](docker.md) builds 10.06.0 for that reason.
+The tool is tested with Ghostscript 10.06 and 10.08.1. Use the newer one: it carries security fixes. Older versions may flatten differently, and some may fail: Ubuntu 24.04's own package, Ghostscript 10.02.1, stops `--format x1a` with a rangecheck error. [Docker](docker.md) builds 10.08.1 for that reason.
 
 The environment variable `OPEN_PRESS_ENGINE` sets the engine for every run that gives no `--engine`: `OPEN_PRESS_ENGINE=ghostscript` brings back the old default. The flag wins over the variable.
 
@@ -139,7 +139,7 @@ Transparency: none
 Flattened to pixels: none
 ```
 
-With `--engine ghostscript` the first line ends `written by Ghostscript 10.06.0`, with the version on your machine.
+With `--engine ghostscript` the first line ends `written by Ghostscript 10.08.1`, with the version on your machine.
 
 `findTransparency(pdf)` gives the same list of pages from the library, before you choose; see [the library reference](library.md#findtransparency).
 

@@ -1,6 +1,6 @@
 {
   "name": "marmalade-open-press",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "mcpName": "io.github.easthillcc/marmalade-open-press",
   "description": "Marmalade Open Press: HTML to print-ready CMYK PDF/X-4 for Node.js, with K-only greys and clean blacks on the black plate. Also PDF/X-1a, PDF/X-3 and CMYK TIFF, a JSON report, and an MCP server and a skill for AI assistants. Made by Marmalade (https://marmalade.family).",
   "type": "module",
@@ -79,8 +79,8 @@
   "license": "MIT",
   "dependencies": {
     "pdf-lib": "1.17.1",
-    "playwright": "1.65.0",
-    "sharp": "0.35.5"
+    "playwright": "1.66.1",
+    "sharp": "0.35.6"
   },
   "homepage": "https://marmalade.family",
   "bugs": {
@@ -95,6 +95,6 @@
     "url": "https://marmalade.family"
   },
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

@@ -21,7 +21,7 @@ Quick facts:
 - PDF/X-1a and PDF/X-3 flatten transparency: a page that uses any (opacity, rgba(), box-shadow, blend modes) becomes one image at `--dpi`, text included.
 - Not a CSS Paged Media engine, no spot colours, no overprint. The output is PDF/X in structure; the printer's preflight is the judge.
 - `x1a`, `x3` and `tiff` are made by the native engine by default (`--engine native`): no Ghostscript, no other program. It draws what Chromium prints and refuses any other PDF feature with exit code 2 and the code `RASTER_UNSUPPORTED`, naming the feature and the page; it writes nothing then, and never falls back by itself. `--engine ghostscript` (or `OPEN_PRESS_ENGINE=ghostscript`) makes the same formats with Ghostscript, as versions up to 1.2.0 did. The two engines keep the same inks and do not give the same pixels.
-- The Ghostscript engine is tested with Ghostscript 10.06; older versions may flatten differently.
+- The Ghostscript engine is tested with Ghostscript 10.06 and 10.08.1; older versions may flatten differently.
 - Every PDF names the tool as its Producer; a page drawn by `render` also names it as Creator; a TIFF page names it in its Software tag.
 
 ## Docs

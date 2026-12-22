@@ -1,19 +1,19 @@
 # Marmalade Open Press, made by Marmalade (https://marmalade.family). Copyright (c) 2026 East Hill. MIT licence.
 #
 # Runs open-press in a container, so that the output does not depend on the machine it was built on.
-# The base image is Playwright's own, at the same version as package.json pins (1.65.0): it brings
+# The base image is Playwright's own, at the same version as package.json pins (1.66.1): it brings
 # Chromium at the build that Playwright version was tested with.
 
 # Ghostscript is optional now: the native engine makes every format without it. It stays in the image,
 # because the image promises the same output every time for both engines, and --engine ghostscript is
 # only the same every time when the Ghostscript is.
-# It is built from the source release 10.06.0, the version the tests were written with.
+# It is built from the source release 10.08.1, a security release. The tests pass with it.
 # Ubuntu 24.04 ships 10.02.1, which stops on the profile options of the x1a, x3 and tiff steps
 # ("rangecheck in .putdeviceprops"). The checksum is the one GitHub lists for the release file.
-FROM mcr.microsoft.com/playwright:v1.65.0-noble AS ghostscript
-ARG GS_VERSION=10.06.0
-ARG GS_TAG=gs10060
-ARG GS_SHA256=5bd6da34794928cc7e616f288e32bd0be7f9a5ca2d3c206a0af2c19a4e3a318f
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS ghostscript
+ARG GS_VERSION=10.08.1
+ARG GS_TAG=gs10081
+ARG GS_SHA256=a5e504299d3a605b86d7306d73f8be37a4531a492de2bccc22f4c3ff3b1c6594
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential pkg-config curl ca-certificates libfontconfig1-dev \
@@ -27,7 +27,7 @@ RUN curl -fsSL -o gs.tar.gz "https://github.com/ArtifexSoftware/ghostpdl-downloa
  && make install \
  && rm -rf /opt/ghostscript/share/doc /opt/ghostscript/share/man
 
-FROM mcr.microsoft.com/playwright:v1.65.0-noble
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 LABEL org.opencontainers.image.title="Marmalade Open Press" \
       org.opencontainers.image.description="HTML to print-ready CMYK PDF/X, with Chromium inside, and Ghostscript for --engine ghostscript." \

@@ -23,7 +23,7 @@ Only the owner of the npm package can do these.
 ## What the workflows then do
 
 1. `release` checks that the tag is `v` plus the version in `package.json`, and stops with a message if not.
-2. It runs the whole `test` workflow.
+2. It runs the `test` workflow, without its macOS row: GitHub does not always find a macOS machine, and a release must not wait for one. Look at that row on `main` before you release.
 3. It publishes the package to npm with provenance, through trusted publishing. No token is stored.
 4. It publishes `server.json` to the MCP Registry, through `mcp-registry`.
 

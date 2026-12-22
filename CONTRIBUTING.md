@@ -12,7 +12,7 @@ The kitchen accepts help. It is particular about how the plates come back.
 
 ## Setting up
 
-You need Node 22 or later. Ghostscript is optional: every format is made without it, and it is needed only for the tests of `--engine ghostscript` (`brew install ghostscript`, or `apt install ghostscript`). Those tests were written with Ghostscript 10.06; older versions may flatten differently.
+You need Node 22 or later. Ghostscript is optional: every format is made without it, and it is needed only for the tests of `--engine ghostscript` (`brew install ghostscript`, or `apt install ghostscript`). Those tests pass with Ghostscript 10.06 and 10.08.1; older versions may flatten differently.
 
 ```sh
 git clone https://github.com/easthillcc/marmalade-open-press.git
